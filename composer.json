@@ -1,6 +1,6 @@
 {
     "name": "mailway/mailway-mailer",
-    "type": "symfony-mailer-bridge",
+    "type": "symfony-bundle",
     "description": "Mailway transport for Symfony Mailer and Laravel: send through Mailway's HTTP API or SMTP relay, and verify Mailway's signed webhooks.",
     "keywords": ["mailway", "mailer", "symfony", "laravel", "email", "transport", "webhook"],
     "homepage": "https://mailway.net/docs",
@@ -31,6 +31,7 @@
         "phpstan/phpstan-phpunit": "^2.0",
         "phpunit/phpunit": "^11.5|^12.0",
         "symfony/clock": "^6.4|^7.0|^8.0",
+        "symfony/framework-bundle": "^6.4|^7.0|^8.0",
         "symfony/http-foundation": "^6.4|^7.0|^8.0",
         "symfony/webhook": "^6.4|^7.0|^8.0"
     },
@@ -38,6 +39,7 @@
         "symfony/webhook": "To receive Mailway's signed webhooks as Symfony RemoteEvents."
     },
     "conflict": {
+        "symfony/framework-bundle": "<6.4",
         "symfony/http-foundation": "<6.4",
         "symfony/webhook": "<6.4"
     },
