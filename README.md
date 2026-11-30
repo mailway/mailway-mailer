@@ -34,16 +34,23 @@ Other frameworks built on Symfony Mailer, such as Drupal or Craft CMS, can use t
 
 Mailway sends the message your app built, as it built it: its own `Message-ID`, MIME structure and DKIM signature reach your provider, apart from a few [documented changes](https://mailway.net/docs/smtp#what-happens-to-your-message), such as removing the `Bcc` field. Mailway keeps a copy of each message as it received it.
 
-It sends through your provider's SMTP server, or through the raw-message API of Amazon SES or Mailgun. For most providers the API key you gave Mailway is also the SMTP password, so there's nothing to add. For Brevo, MailerSend, and SMTP2GO, add the account's SMTP login in the Mailway console. If none of the project's provider accounts can send the message, Mailway answers `422` (`no_raw_mime_provider`) and the transport throws an `HttpTransportException`.
+It sends through your provider's SMTP server, or through the raw-message API of Amazon SES or Mailgun. Most provider accounts can already do this with the credentials you gave Mailway: their API key also works over SMTP, or their API takes a raw message. Brevo, MailerSend, and SMTP2GO need their own SMTP username and password, which you add to the account in the Mailway console. An account set to **Send via: API only** can't, unless it is Amazon SES or Mailgun. If none of the project's provider accounts can carry the message, Mailway answers `422` (`no_raw_mime_provider`) and the transport throws an `HttpTransportException` with Mailway's message, which says how to fix it.
 
-After sending, `getMessageId()` returns the Mailway mail ID (`m.…`), which webhook events carry too.
+The mail ID Mailway gives each mail (`m.…`) becomes the sent message's `getMessageId()`, which webhook events carry too.
 
 ## Symfony
 
 ```env
 # .env
-MAILER_DSN=mailway://MAILWAY_API_KEY@default
+MAILER_DSN=mailway://${MAILWAY_API_KEY}@default
 ```
+
+```env
+# .env.local
+MAILWAY_API_KEY=mw_live_...
+```
+
+Symfony commits `.env` to git, so put the key in `.env.local` or the server's environment.
 
 That is the whole setup: Symfony Flex adds `Mailway\Mailer\MailwayMailerBundle` to `config/bundles.php`, and the bundle registers the transport factory, as FrameworkBundle does for Symfony's own bridges. Without Flex, add that line to `config/bundles.php` yourself:
 
@@ -60,6 +67,8 @@ To send over Mailway's SMTP relay instead, with an SMTP credential:
 ```env
 MAILER_DSN=mailway+smtp://SMTP_USERNAME:SMTP_PASSWORD@default
 ```
+
+SMTP takes longer: a send is a series of round trips (connect, TLS, login, envelope, message) where HTTPS makes one request. Timed from a PHP app about 25 ms from Mailway, the median wait until Mailway received a small mail was 134 ms over `mailway://` and 446 ms over `mailway+smtp://` (port 465) with a new connection per mail, and 66 ms against 132 ms on one connection reused for many mails.
 
 For the SMTP sandbox, name the host: `mailway+smtp://SMTP_USERNAME:SMTP_PASSWORD@smtp.mailway.dev`. Port 465 (the default) and its alternate 2465 use TLS from the first byte. Every other Mailway port, such as `…@default:587`, upgrades with STARTTLS. On Symfony Mailer 7.4 and 8 the transport requires the upgrade, so it never sends your password over a connection that wasn't upgraded. Symfony Mailer 6.4 can't require it, so keep the default port 465 there.
 
