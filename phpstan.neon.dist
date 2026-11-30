@@ -8,6 +8,8 @@ parameters:
         - src
         - tests
     excludePaths:
+        # Expected-event fixtures: data files included by the parser test.
+        - tests/Webhook/Fixtures
         # Symfony < 7.2 shims: version-guarded, and the classes they alias
         # don't exist on the installed (newest) Symfony.
         - tests/bootstrap.php
