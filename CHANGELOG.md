@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+One way to send: `mailway://` sends the message your app built, as it built it, and now takes every Mailway option.
+
+- `mailway://` (and its other name, `mailway+https`) takes `X-Mailway-Scheduled-At`, `X-Mailway-Provider` and `X-Mailway-Strategy`, which it used to refuse. Mailway's `POST /v1/send/mime` accepts scheduling and routing since 2026-11-30.
+- Laravel: the `mailway` mailer's key now sends each message as Laravel built it, as `mailway://` does, instead of as fields (`mailway+api`). Laravel's `mail.return_path` no longer needs to be left unset.
+- The README shows one DSN for each framework. `mailway+api` keeps working, described under "Sending fields instead".
+
+### Upgrading
+
+A Laravel app that relied on the old default keeps it with `'dsn' => 'mailway+api://'.env('MAILWAY_API_KEY').'@default'` on the `mailway` mailer. The new default needs a provider account that can send the message as it is. Most accounts can: see "How your mail is sent" in the README. A project with none gets `422 no_raw_mime_provider`.
+
 ## 1.0.0 (2026-11-30)
 
 First release.

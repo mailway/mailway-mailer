@@ -14,9 +14,8 @@
 
 Mailway sits between your app and the email providers you already use. It keeps every email as it received it and shows what happened to each one, and if a provider refuses a mail, it sends it through the next.
 
-- **`mailway+https`** (or plain `mailway`): sends the message itself, as Symfony built it, over Mailway's [HTTP API](https://mailway.net/docs/api/send) (`POST /v1/send/mime`).
-- **`mailway+api`**: sends the message as fields over the HTTP API (`POST /v1/send`).
-- **`mailway+smtp`**: submits to Mailway's [SMTP relay](https://mailway.net/docs/smtp).
+- **`mailway://`**: sends the message your app built, as it built it, over Mailway's [HTTP API](https://mailway.net/docs/api/send#send-a-raw-message).
+- **`mailway+smtp://`**: the same, over Mailway's [SMTP relay](https://mailway.net/docs/smtp).
 - **Webhooks**: verifies Mailway's signed [webhook](https://mailway.net/docs/webhooks) deliveries and turns them into Symfony Remote Events (a mailer event where Symfony has one).
 
 ```bash
@@ -31,36 +30,22 @@ In a Symfony application, Symfony Flex enables the package's bundle when you ins
 
 Other frameworks built on Symfony Mailer, such as Drupal or Craft CMS, can use the transport if they register its factory (`Mailway\Mailer\Transport\MailwayTransportFactory`). This package doesn't do that for them, and it isn't tested with them.
 
-## Which transport
+## How your mail is sent
 
-| | `mailway+https` | `mailway+api` | `mailway+smtp` |
-|---|---|---|---|
-| Credential | an API key (`mw_live_…`, or `mw_test_…` for the sandbox) | an API key | an SMTP credential (`mw_user_…` + `mw_pass_…`) |
-| The message | relayed byte-for-byte, apart from the [documented changes](https://mailway.net/docs/smtp#what-happens-to-your-message) | sent as fields (from, to, subject, html, text, attachments, headers) and built again by Mailway | relayed byte-for-byte, apart from the documented changes |
-| Mailway options | category, tags, metadata, pausing, idempotency | all of them, scheduling and routing included, see [Mailway options](#mailway-options) | none |
-| `getMessageId()` after sending | the Mailway mail ID (`m.…`), which webhook events carry too | the Mailway mail ID | the Mailway mail ID, read from the relay's `250` reply |
-| Providers it can use | a provider account that sends over SMTP, an Amazon SES or Mailgun account (a raw-capable API), or one an admin enabled re-encoding on | any; a message with only Cc or Bcc recipients needs an account that can send over SMTP, or an Amazon SES or Mailgun account | the same as `mailway+https` |
+Mailway sends the message your app built, as it built it: its own `Message-ID`, MIME structure and DKIM signature reach your provider, apart from a few [documented changes](https://mailway.net/docs/smtp#what-happens-to-your-message), such as removing the `Bcc` field. Mailway keeps a copy of each message as it received it.
 
-**`mailway+https`** is the HTTPS counterpart of the SMTP relay. Your message reaches your provider with its own `Message-ID`, MIME structure, and DKIM signature, apart from the [documented changes](https://mailway.net/docs/smtp#what-happens-to-your-message). Mailway's archive keeps the message as Mailway received it, with the documented header fixes and line endings applied. It doesn't take scheduling or routing yet: a message asking for either is refused with an exception, so use `mailway+api` for those.
+It sends through your provider's SMTP server, or through the raw-message API of Amazon SES or Mailgun. For most providers the API key you gave Mailway is also the SMTP password, so there's nothing to add. For Brevo, MailerSend, and SMTP2GO, add the account's SMTP login in the Mailway console. If none of the project's provider accounts can send the message, Mailway answers `422` (`no_raw_mime_provider`) and the transport throws an `HttpTransportException`.
 
-**`mailway+api`** builds the message from its fields, so it can't carry everything a MIME message can. A custom `Message-ID`, `Date` or `Return-Path`, MIME structure headers (`Content-Type`, `MIME-Version`, …), and a header that appears twice are refused with an exception before anything is sent. Send such messages with `mailway+https` or `mailway+smtp`. A message with only Cc or Bcc recipients is sent too. Mailway sends it only through a provider account of the project that can send it: one that can send over SMTP, or an Amazon SES or Mailgun account. Mailway doesn't add a To header, so the mail goes out with none. If the project has none, or the message's routing pins only accounts that can't, Mailway answers `422` (`no_provider_without_to`) and the transport throws an `HttpTransportException`.
-
-In Laravel, the `mail.return_path` setting puts a `Return-Path` on every message. Over `mailway+api`, Mailway sets the bounce address through your provider, so leave it unset for the `mailway` mailer.
+After sending, `getMessageId()` returns the Mailway mail ID (`m.…`), which webhook events carry too.
 
 ## Symfony
 
 ```env
 # .env
-MAILER_DSN=mailway+https://MAILWAY_API_KEY@default
-# or
-MAILER_DSN=mailway+api://MAILWAY_API_KEY@default
-# or
-MAILER_DSN=mailway+smtp://SMTP_USERNAME:SMTP_PASSWORD@default
+MAILER_DSN=mailway://MAILWAY_API_KEY@default
 ```
 
-A plain `mailway://MAILWAY_API_KEY@default` is the same as `mailway+https://`. That follows Symfony's own bridges: where a bridge can post the raw message over HTTPS (Amazon SES, Mailgun, Mandrill), its plain scheme does that. For the SMTP relay, write `mailway+smtp://`.
-
-Nothing else to configure: Symfony Flex adds `Mailway\Mailer\MailwayMailerBundle` to `config/bundles.php`, and the bundle registers the transport factory, as FrameworkBundle does for Symfony's own bridges. Without Flex, add that line to `config/bundles.php` yourself:
+That is the whole setup: Symfony Flex adds `Mailway\Mailer\MailwayMailerBundle` to `config/bundles.php`, and the bundle registers the transport factory, as FrameworkBundle does for Symfony's own bridges. Without Flex, add that line to `config/bundles.php` yourself:
 
 ```php
 Mailway\Mailer\MailwayMailerBundle::class => ['all' => true],
@@ -68,9 +53,15 @@ Mailway\Mailer\MailwayMailerBundle::class => ['all' => true],
 
 Check the setup with Symfony's own command: `php bin/console mailer:test you@example.com`.
 
-`default` picks Mailway's production host. A `mw_test_…` API key sends to the [sandbox](https://mailway.net/docs/sandbox) (`api.mailway.dev`) automatically. There, Mailway keeps each mail as Captured and sends nothing to a provider unless you release it. For the SMTP sandbox, name the host: `mailway+smtp://SMTP_USERNAME:SMTP_PASSWORD@smtp.mailway.dev`.
+`default` picks Mailway's production host. A `mw_test_…` API key sends to the [sandbox](https://mailway.net/docs/sandbox) (`api.mailway.dev`) automatically. There, Mailway keeps each mail as Captured and sends nothing to a provider unless you release it.
 
-Port 465 (the default) and its alternate 2465 use TLS from the first byte. Every other Mailway port, such as `…@default:587`, upgrades with STARTTLS. On Symfony Mailer 7.4 and 8 the transport requires the upgrade, so it never sends your password over a connection that wasn't upgraded. Symfony Mailer 6.4 can't require it, so keep the default port 465 there.
+To send over Mailway's SMTP relay instead, with an SMTP credential:
+
+```env
+MAILER_DSN=mailway+smtp://SMTP_USERNAME:SMTP_PASSWORD@default
+```
+
+For the SMTP sandbox, name the host: `mailway+smtp://SMTP_USERNAME:SMTP_PASSWORD@smtp.mailway.dev`. Port 465 (the default) and its alternate 2465 use TLS from the first byte. Every other Mailway port, such as `…@default:587`, upgrades with STARTTLS. On Symfony Mailer 7.4 and 8 the transport requires the upgrade, so it never sends your password over a connection that wasn't upgraded. Symfony Mailer 6.4 can't require it, so keep the default port 465 there.
 
 ## Laravel
 
@@ -81,24 +72,23 @@ MAILWAY_API_KEY=mw_live_...
 
 That is the whole setup. The service provider is discovered automatically, and it adds a `mailway` mailer and `services.mailway.key` (from `MAILWAY_API_KEY`) to your configuration. Anything you set yourself in `config/mail.php` or `config/services.php` wins, and `php artisan config:cache` keeps it all.
 
-The key sends with `mailway+api`, which works with every provider account. To send each message as Laravel built it, give the mailer a DSN in `config/mail.php`:
+The mailer sends each message as Laravel built it, as `mailway://` does. To send over Mailway's SMTP relay instead, give the mailer a DSN in `config/mail.php`:
 
 ```php
 'mailers' => [
     'mailway' => [
         'transport' => 'mailway',
-        'dsn' => 'mailway+https://'.env('MAILWAY_API_KEY').'@default',
-        // or the SMTP relay: 'mailway+smtp://'.env('MAILWAY_SMTP_USERNAME').':'.env('MAILWAY_SMTP_PASSWORD').'@default'
+        'dsn' => 'mailway+smtp://'.env('MAILWAY_SMTP_USERNAME').':'.env('MAILWAY_SMTP_PASSWORD').'@default',
     ],
     // ...
 ],
 ```
 
-On `mailway+https` and `mailway+api`, Laravel's `tag()` and `metadata()` on a mailable become Mailway tags and metadata. On `mailway+smtp` they stay ordinary `X-Tag` and `X-Metadata-…` headers.
+Laravel's `tag()` and `metadata()` on a mailable become Mailway tags and metadata. On `mailway+smtp` they stay ordinary `X-Tag` and `X-Metadata-…` headers.
 
 ## Mailway options
 
-On `mailway+api` and `mailway+https`, these headers set Mailway's send options. The transport reads them and removes them from the message, so they never reach a recipient. If you sign the message with DKIM before sending it over `mailway+https`, leave these headers out of the signature (the `headers_to_ignore` option of Symfony's `DkimSigner`); a signature that covers one is refused with an exception, because removing the header would break it. `mailway+https` doesn't take `X-Mailway-Scheduled-At`, `X-Mailway-Provider`, or `X-Mailway-Strategy` yet, and refuses a message that carries one.
+On `mailway://`, these headers set Mailway's send options. The transport reads them and removes them from the message, so they never reach a recipient. If you sign the message with DKIM before sending it, leave these headers out of the signature (the `headers_to_ignore` option of Symfony's `DkimSigner`); a signature that covers one is refused with an exception, because removing the header would break it.
 
 | Header | Becomes | Example |
 |---|---|---|
@@ -145,6 +135,10 @@ public function envelope(): Envelope
 
 Mailway's SMTP relay doesn't read these headers, so `mailway+smtp` refuses a message that carries one, instead of sending a paused or scheduled mail at once. This also applies when `mailway+smtp` is the second mailer in a Laravel `failover` setup: a mail with an `X-Mailway-…` header fails there instead of falling back.
 
+## Sending fields instead
+
+`mailway+api://MAILWAY_API_KEY@default` sends the message as fields (from, to, subject, html, text, attachments, headers) to [`POST /v1/send`](https://mailway.net/docs/api/send), and Mailway builds the message again. You won't normally need it: it remains for apps set up with version 1.0, whose Laravel mailer used it. It takes the same options, and it refuses what fields can't carry: a custom `Message-ID`, `Date` or `Return-Path` (Laravel's `mail.return_path`), MIME structure headers (`Content-Type`, `MIME-Version`, …), and a header that appears twice. `mailway+https://` is another name for `mailway://`.
+
 ## Webhooks
 
 Each Mailway webhook endpoint has a signing secret (`whsec_…`). The console shows it once, when you create the endpoint under **Webhooks**. If you lose it, rotate it there.
@@ -179,7 +173,7 @@ final class MailwayEventConsumer implements ConsumerInterface
     public function consume(RemoteEvent $event): void
     {
         if ($event instanceof MailerDeliveryEvent && MailerDeliveryEvent::BOUNCE === $event->getName()) {
-            // $event->getId() is the Mailway mail ID (m.…), the ID mailway+api set on the sent message.
+            // $event->getId() is the Mailway mail ID (m.…), the one getMessageId() returned after sending.
             // getRecipientEmail() is the first address the provider's report names, or the first To address.
             // A report can name several: read $event->getPayload()['data']['recipients'] for all of them.
             // $event->getReason(), $event->getMetadata(), $event->getPayload() ...

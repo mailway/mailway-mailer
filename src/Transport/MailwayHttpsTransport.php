@@ -25,15 +25,11 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
  * The envelope (sender and recipients, Bcc included) travels beside the
  * message, as on SMTP. Mailway's own options (TagHeader, MetadataHeader and
  * the X-Mailway-* headers) are read into the request and removed from the
- * message, so they never reach a recipient. Scheduling and routing aren't
- * taken on this endpoint yet; a message asking for either is refused, and
- * "mailway+api" takes them.
+ * message, so they never reach a recipient.
  */
 final class MailwayHttpsTransport extends AbstractHttpTransport
 {
     use MailwayHttpTrait;
-
-    private const NOT_YET = ['scheduled_at' => MailwayApiTransport::HEADER_SCHEDULED_AT, 'routing' => MailwayApiTransport::HEADER_PROVIDER.' and '.MailwayApiTransport::HEADER_STRATEGY];
 
     /**
      * The options of each send in progress, innermost last: a MessageEvent
@@ -64,12 +60,6 @@ final class MailwayHttpsTransport extends AbstractHttpTransport
         }
 
         $options = MailwayOptions::fromHeaders($message->getHeaders(), 'Remove the parameters from the header.');
-
-        foreach (self::NOT_YET as $field => $headers) {
-            if (isset($options->fields[$field])) {
-                throw new InvalidArgumentException(\sprintf('"mailway+https" doesn\'t take %s yet. Send this message with "mailway+api".', $headers));
-            }
-        }
 
         $this->refuseASignatureOverOptions($message, $options);
 

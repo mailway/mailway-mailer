@@ -126,30 +126,27 @@ class MailwayHttpsTransportTest extends TestCase
         (new MailwayHttpsTransport(self::LIVE_KEY, $client))->send($this->minimalEmail());
     }
 
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function getNotYetOptions(): iterable
-    {
-        yield 'scheduling' => [MailwayApiTransport::HEADER_SCHEDULED_AT, '2026-11-03T09:00:00Z'];
-        yield 'a provider pin' => [MailwayApiTransport::HEADER_PROVIDER, 'amazon-ses'];
-        yield 'a strategy' => [MailwayApiTransport::HEADER_STRATEGY, 'fallback'];
-    }
-
-    #[DataProvider('getNotYetOptions')]
-    public function testOptionsTheEndpointDoesNotTakeYetAreRefused(string $header, string $value): void
+    public function testSchedulingAndRoutingAreRequestFields(): void
     {
         $email = $this->minimalEmail();
-        $email->getHeaders()->addTextHeader($header, $value);
+        $email->getHeaders()
+            ->addDateHeader(MailwayApiTransport::HEADER_SCHEDULED_AT, new \DateTimeImmutable('2026-11-03T11:00:00+02:00'))
+            ->addTextHeader(MailwayApiTransport::HEADER_PROVIDER, 'amazon-ses, mailgun')
+            ->addTextHeader(MailwayApiTransport::HEADER_STRATEGY, 'fallback');
 
-        $client = new MockHttpClient(function (): ResponseInterface {
-            $this->fail('Nothing may be sent.');
+        $parts = [];
+        $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$parts): ResponseInterface {
+            $parts = $this->parts($options);
+
+            return new JsonMockResponse(['id' => self::MAIL_UID, 'status' => 'scheduled'], ['http_code' => 202]);
         });
 
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Send this message with "mailway+api".');
-
         (new MailwayHttpsTransport(self::LIVE_KEY, $client))->send($email);
+
+        $meta = json_decode($parts['meta'], true);
+        $this->assertSame('2026-11-03T11:00:00+02:00', $meta['scheduled_at']);
+        $this->assertSame(['provider' => ['amazon-ses', 'mailgun'], 'strategy' => 'fallback'], $meta['routing']);
+        $this->assertStringNotContainsString('X-Mailway-', $parts['message']);
     }
 
     public function testASignatureOverAnOptionHeaderIsRefused(): void

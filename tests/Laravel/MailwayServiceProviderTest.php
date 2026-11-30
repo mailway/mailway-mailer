@@ -8,7 +8,7 @@ use Illuminate\Mail\Mailer;
 use Illuminate\Support\Facades\Mail;
 use Mailway\Mailer\Laravel\MailwayServiceProvider;
 use Mailway\Mailer\Laravel\VerifyMailwaySignature;
-use Mailway\Mailer\Transport\MailwayApiTransport;
+use Mailway\Mailer\Transport\MailwayHttpsTransport;
 use Mailway\Mailer\Transport\MailwaySmtpTransport;
 use Mailway\Mailer\Webhook\MailwaySignature;
 use Orchestra\Testbench\TestCase;
@@ -42,7 +42,7 @@ class MailwayServiceProviderTest extends TestCase
 
         $this->assertSame(['transport' => 'mailway'], config('mail.mailers.mailway'));
         $this->assertSame(self::SECRET, config('services.mailway.webhook_secret'));
-        $this->assertInstanceOf(MailwayApiTransport::class, $this->mailwayTransport());
+        $this->assertInstanceOf(MailwayHttpsTransport::class, $this->mailwayTransport());
     }
 
     public function testTheApplicationsOwnConfigWins(): void
@@ -78,14 +78,15 @@ class MailwayServiceProviderTest extends TestCase
         }
     }
 
-    public function testKeyBuildsTheApiTransport(): void
+    // ADR 058: the key sends the message as Laravel built it, as mailway:// does.
+    public function testKeyBuildsTheHttpsTransport(): void
     {
         config(['mail.mailers.mailway' => ['transport' => 'mailway', 'key' => self::KEY]]);
 
         $transport = $this->mailwayTransport();
 
-        $this->assertInstanceOf(MailwayApiTransport::class, $transport);
-        $this->assertSame('mailway+api://api.mailway.dev', (string) $transport);
+        $this->assertInstanceOf(MailwayHttpsTransport::class, $transport);
+        $this->assertSame('mailway+https://api.mailway.dev', (string) $transport);
     }
 
     public function testKeyFallsBackToServicesConfig(): void
@@ -95,7 +96,7 @@ class MailwayServiceProviderTest extends TestCase
             'services.mailway.key' => self::KEY,
         ]);
 
-        $this->assertInstanceOf(MailwayApiTransport::class, $this->mailwayTransport());
+        $this->assertInstanceOf(MailwayHttpsTransport::class, $this->mailwayTransport());
     }
 
     public function testDsnBuildsAnyMailwayTransport(): void

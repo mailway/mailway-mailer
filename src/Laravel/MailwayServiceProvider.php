@@ -4,7 +4,7 @@ namespace Mailway\Mailer\Laravel;
 
 use Illuminate\Mail\MailManager;
 use Illuminate\Support\ServiceProvider;
-use Mailway\Mailer\Transport\MailwayApiTransport;
+use Mailway\Mailer\Transport\MailwayHttpsTransport;
 use Mailway\Mailer\Transport\MailwayTransportFactory;
 use Symfony\Component\Mailer\Exception\InvalidArgumentException;
 use Symfony\Component\Mailer\Transport\Dsn;
@@ -20,9 +20,9 @@ use Symfony\Component\Mailer\Transport\TransportInterface;
  *         'key' => env('MAILWAY_API_KEY'),   // or: 'dsn' => env('MAILWAY_DSN'),
  *     ],
  *
- * "key" sends through the API, picking the sandbox for a mw_test_ key. "dsn"
- * takes any Mailway DSN, e.g. mailway+https://API_KEY@default (which plain
- * mailway:// also means) or mailway+smtp://USERNAME:PASSWORD@default.
+ * "key" sends each message as Laravel built it, over HTTPS, as mailway://
+ * does, picking the sandbox for a mw_test_ key. "dsn" takes any Mailway DSN,
+ * e.g. mailway://API_KEY@default or mailway+smtp://USERNAME:PASSWORD@default.
  * Without either, the key is read from config('services.mailway.key').
  */
 final class MailwayServiceProvider extends ServiceProvider
@@ -59,6 +59,6 @@ final class MailwayServiceProvider extends ServiceProvider
             throw new InvalidArgumentException('The "mailway" mailer needs an API key: set "key" (or "dsn") on the mailer in config/mail.php, or "key" in config/services.php under "mailway".');
         }
 
-        return new MailwayApiTransport($key);
+        return new MailwayHttpsTransport($key);
     }
 }
