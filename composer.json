@@ -1,0 +1,61 @@
+{
+    "name": "mailway/mailway-mailer",
+    "type": "symfony-mailer-bridge",
+    "description": "Mailway transport for Symfony Mailer: send through Mailway's HTTP API or SMTP relay.",
+    "keywords": ["mailway", "mailer", "symfony", "email", "transport"],
+    "homepage": "https://mailway.net/docs",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Mailway Ltd.",
+            "homepage": "https://mailway.net"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/mailway/mailway-mailer/issues",
+        "source": "https://github.com/mailway/mailway-mailer",
+        "docs": "https://mailway.net/docs",
+        "security": "https://mailway.net/trust"
+    },
+    "require": {
+        "php": ">=8.2",
+        "symfony/http-client": "^6.4.51|^7.4.24|^8.1.12",
+        "symfony/mailer": "^6.4.51|^7.4.24|^8.1.12",
+        "symfony/mime": "^6.4|^7.0|^8.0"
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.64",
+        "phpstan/phpstan": "^2.1",
+        "phpstan/phpstan-phpunit": "^2.0",
+        "phpunit/phpunit": "^11.5|^12.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Mailway\\Mailer\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Mailway\\Mailer\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "1.x-dev"
+        }
+    },
+    "scripts": {
+        "cs": "php-cs-fixer fix --dry-run --diff",
+        "cs:fix": "php-cs-fixer fix",
+        "stan": "phpstan analyse --no-progress",
+        "test": "phpunit",
+        "lint": [
+            "@cs",
+            "@stan"
+        ]
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable"
+}

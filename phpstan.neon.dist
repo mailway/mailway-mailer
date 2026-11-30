@@ -1,0 +1,28 @@
+includes:
+    - vendor/phpstan/phpstan-phpunit/extension.neon
+    - vendor/phpstan/phpstan-phpunit/rules.neon
+
+parameters:
+    level: 8
+    paths:
+        - src
+        - tests
+    excludePaths:
+        # Symfony < 7.2 shims: version-guarded, and the classes they alias
+        # don't exist on the installed (newest) Symfony.
+        - tests/bootstrap.php
+        - tests/Polyfill
+    ignoreErrors:
+        # PHPStan analyses against the installed (newest) Symfony, where
+        # EsmtpTransport::setRequireTls() exists. It arrived in Symfony 7.3,
+        # and the 6.4 floor (CI's symfony-64 job) is where these checks are false.
+        -
+            identifier: function.alreadyNarrowedType
+            message: '#setRequireTls#'
+            path: src/Transport/MailwaySmtpTransport.php
+            count: 1
+        -
+            identifier: function.alreadyNarrowedType
+            message: '#setRequireTls#'
+            path: tests/Transport/MailwaySmtpTransportTest.php
+            count: 1
