@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Scheduling over SMTP, and further ahead.
+
+- `mailway+smtp` sends `X-Mailway-Scheduled-At`, which it used to refuse: Mailway's SMTP relay reads it and sends the mail at that time. A schedule set as a date header (`addDateHeader()`) is written as an RFC 3339 date-time on a copy of the message; the message you passed is left as it was. The other five option headers are still refused over SMTP.
+- A schedule can be up to 30 days ahead on every transport (it was 72 hours). The limit is Mailway's, so it applies once Mailway's own release with it is live.
+
 ## 1.1.0 (2026-11-30)
 
 One way to send: `mailway://` sends the message your app built, as it built it, and now takes every option the package supports.

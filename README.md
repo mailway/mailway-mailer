@@ -103,7 +103,7 @@ On `mailway://`, these headers set Mailway's send options. The transport reads t
 |---|---|---|
 | `X-Mailway-Category` | `category` | `Password reset` |
 | `X-Mailway-Idempotency-Key` | the `Idempotency-Key` request header (12–40 characters of letters, digits, `-`, and `_`): a retry with the same key is not sent twice | `order-84412-receipt` |
-| `X-Mailway-Scheduled-At` | `scheduled_at`: a date and time at most 72 hours ahead, as an RFC 3339 date-time with a UTC offset or `Z` (a date header works too; a relative value such as `+1 hour` is refused). Scheduled sends aren't on every plan. On a plan without them the API answers `402` (`scheduling_unavailable`), see [Plans & add-ons](https://mailway.net/docs/plans) | `2026-11-02T09:00:00Z` |
+| `X-Mailway-Scheduled-At` | `scheduled_at`: a date and time at most 30 days ahead, as an RFC 3339 date-time with a UTC offset or `Z` (a date header works too; a relative value such as `+1 hour` is refused). Scheduled sends aren't on every plan. On a plan without them the API answers `402` (`scheduling_unavailable`), see [Plans & add-ons](https://mailway.net/docs/plans) | `2026-11-02T09:00:00Z` |
 | `X-Mailway-Paused` | `paused`: hold the mail until it's released in the console | `true` |
 | `X-Mailway-Provider` | `routing.provider`: a provider family, or a comma-separated list in order of preference. The project needs a provider account of that family attached | `amazon-ses, postmark` |
 | `X-Mailway-Strategy` | `routing.strategy` | `fallback` |
@@ -142,7 +142,7 @@ public function envelope(): Envelope
 }
 ```
 
-Mailway's SMTP relay doesn't read these headers, so `mailway+smtp` refuses a message that carries one, instead of sending a paused or scheduled mail at once. This also applies when `mailway+smtp` is the second mailer in a Laravel `failover` setup: a mail with an `X-Mailway-…` header fails there instead of falling back.
+Of these headers, Mailway's SMTP relay reads only `X-Mailway-Scheduled-At` ([Sending later](https://mailway.net/docs/smtp#sending-later)), and it removes every `X-Mailway-…` header before your provider gets the mail. So `mailway+smtp` sends a schedule (one set with `addDateHeader()` goes as the RFC 3339 date-time the relay reads), and it refuses a message that carries any of the other five, instead of sending a paused or routed mail at once. This also applies when `mailway+smtp` is the second mailer in a Laravel `failover` setup: a mail with one of those headers fails there instead of falling back.
 
 ## Sending fields instead
 

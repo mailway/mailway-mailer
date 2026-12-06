@@ -24,8 +24,9 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
  * byte-for-byte apart from the documented changes.
  *
  * Mailway's own options travel as X-Mailway-* headers on the message, read
- * here and never sent on as headers. "mailway+smtp" refuses them, because
- * Mailway's SMTP relay doesn't read them.
+ * here and never sent on as headers. "mailway+smtp" sends only
+ * X-Mailway-Scheduled-At, the one Mailway's SMTP relay reads, and refuses
+ * the others.
  */
 final class MailwayApiTransport extends AbstractApiTransport
 {
@@ -35,7 +36,7 @@ final class MailwayApiTransport extends AbstractApiTransport
     public const HEADER_CATEGORY = 'X-Mailway-Category';
     /** Sent as the Idempotency-Key request header: a retry with the same key is not sent twice. */
     public const HEADER_IDEMPOTENCY_KEY = 'X-Mailway-Idempotency-Key';
-    /** An ISO 8601 instant, or a date header; at most 72 hours ahead. */
+    /** An ISO 8601 instant, or a date header; at most 30 days ahead. */
     public const HEADER_SCHEDULED_AT = 'X-Mailway-Scheduled-At';
     /** "true" holds the mail until it is released in the console. */
     public const HEADER_PAUSED = 'X-Mailway-Paused';

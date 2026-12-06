@@ -7,9 +7,11 @@ use Mailway\Mailer\Transport\MailwaySmtpTransport;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\Exception\InvalidArgumentException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
 use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
 use Symfony\Component\Mime\Email;
+use Symfony\Component\Mime\Header\DateHeader;
 
 class MailwaySmtpTransportTest extends TestCase
 {
@@ -80,9 +82,42 @@ class MailwaySmtpTransportTest extends TestCase
         $email->getHeaders()->addTextHeader(MailwayApiTransport::HEADER_PAUSED, 'true');
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Mailway\'s SMTP relay doesn\'t read the "X-Mailway-Paused" header');
+        $this->expectExceptionMessage('Over SMTP this package doesn\'t send Mailway\'s option headers such as "X-Mailway-Paused"');
 
         // Refused before any connection is opened: the host doesn't resolve.
         (new MailwaySmtpTransport('u', 'p', 'smtp.invalid'))->send($email);
+    }
+
+    /**
+     * The relay reads X-Mailway-Scheduled-At (https://mailway.net/docs/smtp#sending-later),
+     * so it isn't refused: the send goes on to connect, which fails here because the host doesn't resolve.
+     */
+    public function testTheScheduleIsNotRefused(): void
+    {
+        $email = (new Email())->from('billing@example.com')->to('customer@example.org')->subject('Hello')->text('Hi.');
+        $email->getHeaders()->addTextHeader(MailwayApiTransport::HEADER_SCHEDULED_AT, '2026-12-24T08:00:00Z');
+
+        try {
+            (new MailwaySmtpTransport('u', 'p', 'smtp.invalid'))->send($email);
+            $this->fail('The connection to smtp.invalid should fail.');
+        } catch (TransportExceptionInterface $e) {
+            $this->assertNotInstanceOf(InvalidArgumentException::class, $e);
+        }
+    }
+
+    public function testAScheduleSetAsADateHeaderGoesAsRfc3339OnACopy(): void
+    {
+        $email = (new Email())->from('billing@example.com')->to('customer@example.org')->subject('Hello')->text('Hi.');
+        $email->getHeaders()->addDateHeader(MailwayApiTransport::HEADER_SCHEDULED_AT, new \DateTimeImmutable('2026-12-24 09:00:00', new \DateTimeZone('+01:00')));
+        $rewrite = new \ReflectionMethod(MailwaySmtpTransport::class, 'withScheduleAsRfc3339');
+
+        $sent = $rewrite->invoke(new MailwaySmtpTransport('u', 'p'), $email);
+
+        $this->assertSame('2026-12-24T09:00:00+01:00', $sent->getHeaders()->get(MailwayApiTransport::HEADER_SCHEDULED_AT)?->getBodyAsString());
+        $this->assertInstanceOf(DateHeader::class, $email->getHeaders()->get(MailwayApiTransport::HEADER_SCHEDULED_AT), 'the caller\'s message is left as it was');
+
+        $text = (new Email())->from('billing@example.com')->to('customer@example.org')->subject('Hello')->text('Hi.');
+        $text->getHeaders()->addTextHeader(MailwayApiTransport::HEADER_SCHEDULED_AT, '2026-12-24T08:00:00Z');
+        $this->assertSame($text, $rewrite->invoke(new MailwaySmtpTransport('u', 'p'), $text), 'a text value goes as it is');
     }
 }

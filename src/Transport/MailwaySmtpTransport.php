@@ -8,6 +8,7 @@ use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\InvalidArgumentException;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
+use Symfony\Component\Mime\Header\DateHeader;
 use Symfony\Component\Mime\Message;
 use Symfony\Component\Mime\RawMessage;
 
@@ -21,9 +22,12 @@ use Symfony\Component\Mime\RawMessage;
  * Symfony Mailer supports requiring it (7.4 and 8; 6.4 can't), so a connection that
  * doesn't offer it is refused before the credential is sent.
  *
- * Mailway's SMTP relay doesn't read the X-Mailway-* options of the API
- * transport, so a message carrying one is refused rather than sent without
- * it: a paused or scheduled mail would otherwise go out at once.
+ * Of the X-Mailway-* options, Mailway's SMTP relay reads only
+ * X-Mailway-Scheduled-At (https://mailway.net/docs/smtp#sending-later), and it
+ * removes every X-Mailway-* header before the provider gets the message. So
+ * the schedule goes through, written as the RFC 3339 date-time the relay
+ * reads, and a message carrying any other option is refused rather than sent
+ * without it: a paused or routed mail would otherwise go out at once.
  */
 final class MailwaySmtpTransport extends EsmtpTransport
 {
@@ -57,13 +61,37 @@ final class MailwaySmtpTransport extends EsmtpTransport
     {
         if ($message instanceof Message) {
             foreach (MailwayApiTransport::OPTION_HEADERS as $name) {
-                if ($message->getHeaders()->has($name)) {
-                    throw new InvalidArgumentException(\sprintf('Mailway\'s SMTP relay doesn\'t read the "%s" header, so the option would be ignored. Send this message with "mailway+https" or "mailway+api", or remove the header.', $name));
+                if (MailwayApiTransport::HEADER_SCHEDULED_AT !== $name && $message->getHeaders()->has($name)) {
+                    throw new InvalidArgumentException(\sprintf('Over SMTP this package doesn\'t send Mailway\'s option headers such as "%s": the relay would ignore it. Send this message with "mailway://", or remove the header.', $name));
                 }
             }
+
+            $message = $this->withScheduleAsRfc3339($message);
         }
 
         return parent::send($message, $envelope);
+    }
+
+    /**
+     * The relay reads X-Mailway-Scheduled-At as an RFC 3339 date-time and
+     * refuses anything else with a 554 before accepting the mail. A schedule
+     * set as a date header (addDateHeader()) renders as an RFC 5322 date, so
+     * it is rewritten, on a copy: the caller's message is left as it was. A
+     * text value goes as it is, and the relay checks it.
+     */
+    private function withScheduleAsRfc3339(Message $message): Message
+    {
+        $header = $message->getHeaders()->get(MailwayApiTransport::HEADER_SCHEDULED_AT);
+
+        if (!$header instanceof DateHeader) {
+            return $message;
+        }
+
+        $message = clone $message;
+        $message->getHeaders()->remove(MailwayApiTransport::HEADER_SCHEDULED_AT);
+        $message->getHeaders()->addTextHeader(MailwayApiTransport::HEADER_SCHEDULED_AT, $header->getDateTime()->format(\DATE_RFC3339));
+
+        return $message;
     }
 
     /**
