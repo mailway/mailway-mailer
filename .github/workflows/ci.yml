@@ -28,7 +28,7 @@ jobs:
                     - php: '8.5'
                       dependencies: highest
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
 
             - uses: shivammathur/setup-php@v2
               with:
@@ -36,7 +36,7 @@ jobs:
                   extensions: mbstring
                   coverage: none
 
-            - uses: ramsey/composer-install@v3
+            - uses: ramsey/composer-install@v4
               with:
                   dependency-versions: ${{ matrix.dependencies }}
 
@@ -48,7 +48,7 @@ jobs:
         name: PHP 8.2, Symfony 6.4 (core suite)
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
 
             - uses: shivammathur/setup-php@v2
               with:
@@ -67,14 +67,14 @@ jobs:
         name: Coding standard and static analysis
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
 
             - uses: shivammathur/setup-php@v2
               with:
                   php-version: '8.4'
                   coverage: none
 
-            - uses: ramsey/composer-install@v3
+            - uses: ramsey/composer-install@v4
 
             - run: vendor/bin/php-cs-fixer fix --dry-run --diff
             - run: vendor/bin/phpstan analyse --no-progress
