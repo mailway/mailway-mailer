@@ -241,6 +241,43 @@ class MailwayHttpTransportTest extends TestCase
     {
         yield 'unknown option' => ['X-Mailway-Pause', 'true', 'The "X-Mailway-Pause" header is not a Mailway option.'];
         yield 'not a boolean' => ['X-Mailway-Paused', 'maybe', 'The "X-Mailway-Paused" header must be "true" or "false", "maybe" given.'];
+        yield 'empty boolean' => ['X-Mailway-Paused', '', 'The "X-Mailway-Paused" header must be "true" or "false", "" given.'];
+    }
+
+    public function testAnOptionSetTwiceIsRefused(): void
+    {
+        $email = $this->createEmail();
+        $email->getHeaders()->addTextHeader('X-Mailway-Paused', 'true')->addTextHeader('X-Mailway-Paused', 'false');
+
+        try {
+            $this->createTransport()->send($email);
+            $this->fail('An exception should have been thrown.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertSame('The "X-Mailway-Paused" header must not be set more than once.', $e->getMessage());
+        }
+
+        $this->assertSame([], $this->requests);
+    }
+
+    public function testMetadataWithANumericKeyIsSentAsAnObject(): void
+    {
+        $email = $this->createEmail();
+        $email->getHeaders()->add(new MetadataHeader('0', 'first'));
+
+        $this->createTransport()->send($email);
+
+        $this->assertStringContainsString('"metadata":{"0":"first"}', $this->requests[0][5]);
+    }
+
+    public function testTheTrackingHeaderStaysInTheMessage(): void
+    {
+        $email = $this->createEmail();
+        $email->getHeaders()->addTextHeader('X-Track', 'opens=false; clicks=false');
+
+        $this->createTransport()->send($email);
+
+        $this->assertStringContainsString("\r\nX-Track: opens=false; clicks=false\r\n", $this->requests[0][3]);
+        $this->assertSame(['recipients', 'sender'], array_keys($this->requests[0][4]));
     }
 
     public function testMetadataThatIsNotUtf8IsRefused(): void
@@ -350,7 +387,7 @@ class MailwayHttpTransportTest extends TestCase
             [, $message, $meta] = explode('--'.$boundary[1], $body);
             $this->assertStringContainsString('name="message"; filename="message.eml"', $message);
             $content = static fn (string $part): string => substr(explode("\r\n\r\n", $part, 2)[1], 0, -2);
-            $this->requests[] = [$method, $url, $options['headers'], $content($message), json_decode($content($meta), true)];
+            $this->requests[] = [$method, $url, $options['headers'], $content($message), json_decode($content($meta), true), $content($meta)];
 
             return new JsonMockResponse(['id' => self::MAIL_ID, 'status' => 'queued'], ['http_code' => 202]);
         }), $dispatcher);

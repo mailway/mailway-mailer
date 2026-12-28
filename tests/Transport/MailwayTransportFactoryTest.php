@@ -130,7 +130,12 @@ class MailwayTransportFactoryTest extends AbstractTransportFactoryTestCase
     {
         yield 'typing error' => ['mailway+smtp://USERNAME:PASSWORD@default?sandbox=ture', 'The "sandbox" option of a Mailway DSN must be "true" or "false".'];
         yield 'empty sandbox' => ['mailway+smtp://USERNAME:PASSWORD@default?sandbox=', 'The "sandbox" option of a Mailway DSN must be "true" or "false".'];
-        yield 'empty region' => ['mailway+https://API_KEY@default?region=', 'The "region" option of a Mailway DSN must not be empty.'];
+        yield 'blank sandbox' => ['mailway+smtp://USERNAME:PASSWORD@default?sandbox=%20', 'The "sandbox" option of a Mailway DSN must be "true" or "false".'];
+        yield 'list of sandboxes' => ['mailway+smtp://USERNAME:PASSWORD@default?sandbox[]=true', 'The "sandbox" option of a Mailway DSN must be "true" or "false".'];
+        yield 'empty region' => ['mailway+https://API_KEY@default?region=', 'The "region" option of a Mailway DSN must be the name of a region, such as "eu".'];
+        yield 'region with a slash' => ['mailway+https://API_KEY@default?region=eu%2F', 'The "region" option of a Mailway DSN must be the name of a region, such as "eu".'];
+        yield 'zero as region' => ['mailway+https://API_KEY@default?region=0', 'The "region" option of a Mailway DSN must be the name of a region, such as "eu".'];
+        yield 'list of regions' => ['mailway+https://API_KEY@default?region[]=eu', 'The "region" option of a Mailway DSN must be the name of a region, such as "eu".'];
     }
 
     public function testTheSandboxCanBeTurnedOff(): void

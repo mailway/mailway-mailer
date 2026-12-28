@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.1 (2026-12-28)
+
+- An invalid `region` in the DSN, such as `eu/`, `0` or a list, is refused. Before, `0` was ignored and `eu/` sent the mail to another host.
+- A blank `sandbox` option or `X-Mailway-Paused` header is refused. Before, it counted as `false`, so the mail was sent for real or at once.
+- An `X-Mailway-*` option set twice over HTTPS is refused. Before, the last one counted, so `X-Mailway-Paused` could be overruled.
+- Metadata whose only keys are numbers is sent as an object. Before, Mailway got a list.
+- The DSN no longer shows in the stack trace of an error that the transport factory throws.
+
 ## 2.1.0 (2026-12-28)
 
 - `mailway+smtp` sends tags, metadata and `X-Mailway-Category` to Mailway, as `mailway://` does. Before, it refused the category and left tags and metadata in the message as ordinary headers.
