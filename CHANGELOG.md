@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 (unreleased)
+## 2.0.0 (2026-12-28)
 
 The same code as the Mailway bridge proposed to Symfony, plus the Laravel layer and the bundle.
 
