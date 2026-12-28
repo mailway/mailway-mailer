@@ -105,7 +105,7 @@ The mailer sends each message as Laravel built it, as `mailway://` does. It take
 ],
 ```
 
-Laravel's `tag()` and `metadata()` on a mailable become Mailway tags and metadata. On `mailway+smtp` they stay ordinary `X-Tag` and `X-Metadata-…` headers.
+Laravel's `tag()` and `metadata()` on a mailable become Mailway tags and metadata.
 
 ## Mailway options
 
@@ -162,7 +162,17 @@ public function envelope(): Envelope
 }
 ```
 
-Of these headers, Mailway's SMTP relay reads only `X-Mailway-Scheduled-At` ([Sending later](https://mailway.net/docs/smtp#sending-later)), and it removes every `X-Mailway-…` header before your provider gets the mail, except from a message your app signed with DKIM. So `mailway+smtp` sends a schedule, and it refuses a message that carries any of the other five, instead of sending a paused or routed mail at once. This also applies when `mailway+smtp` is the second mailer in a Laravel `failover` setup: a mail with one of those headers fails there instead of falling back.
+`mailway+smtp` takes the tags, the metadata, `X-Mailway-Category` and `X-Mailway-Scheduled-At` ([Sending later](https://mailway.net/docs/smtp#sending-later)). It refuses a message that carries any of the other four, instead of sending a paused or routed mail at once. This also applies when `mailway+smtp` is the second mailer in a Laravel `failover` setup: a mail with one of those four headers fails there instead of falling back. Mailway leaves out a tag, category or metadata entry outside the limits and still sends the mail, where `mailway://` gets an error. It removes every `X-Mailway-…` header before your provider gets the mail, except from a message your app signed with DKIM: there they stay, and the recipient can read them.
+
+## Open and click tracking
+
+Mailway doesn't track opens or clicks, but the provider that sends your mail may. To turn that on or off for one mail, use Symfony's `TrackingHeader` (Symfony 8.2) or the header it writes, on either scheme:
+
+```php
+$email->getHeaders()->addTextHeader('X-Track', 'opens=false; clicks=false');
+```
+
+Not every provider can switch tracking for a single mail: see [which ones can](https://mailway.net/docs/providers/what-providers-change#open-and-click-tracking-for-one-mail). With the others, the setting of your account there applies.
 
 ## Webhooks
 
