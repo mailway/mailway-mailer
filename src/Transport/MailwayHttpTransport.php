@@ -24,7 +24,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 /**
  * Posts the complete MIME message to the HTTP API of Mailway.
  *
- * The tags, the metadata and the X-Mailway-* headers of the message are sent beside it, as fields of the API.
+ * Tags, metadata and X-Mailway-* headers are sent as separate fields of the request.
  *
  * @see https://mailway.net/docs/api/send#send-a-raw-message
  */
@@ -100,7 +100,7 @@ final class MailwayHttpTransport extends AbstractHttpTransport
 
         $message->setMessageId($result['id']);
 
-        // Mailway keeps a rejected email, for example one that a rule of the project stops, and answers a retry the same way, so this is not a failure to send
+        // Mailway stores rejected emails, and retrying through another transport could bypass a rule of the project
         if ('rejected' === ($result['status'] ?? null)) {
             $this->getLogger()->warning('Mailway received the email "{id}" but rejected it, so it is not sent.', ['id' => $result['id']]);
         }
@@ -121,6 +121,10 @@ final class MailwayHttpTransport extends AbstractHttpTransport
                 continue;
             }
 
+            if (str_starts_with($name, 'x-mailway-') && \in_array($name, $names, true)) {
+                throw new InvalidArgumentException(\sprintf('The "%s" header must not be set more than once.', $header->getName()));
+            }
+
             $names[] = $name;
             $value = $header instanceof UnstructuredHeader ? $header->getValue() : $header->getBodyAsString();
 
@@ -137,12 +141,20 @@ final class MailwayHttpTransport extends AbstractHttpTransport
             };
         }
 
+        if (isset($options['metadata'])) {
+            $options['metadata'] = (object) $options['metadata'];
+        }
+
         return [$options, $idempotencyKey, $names];
     }
 
     private function toBoolean(HeaderInterface $header, string $value): bool
     {
-        return filter_var($value, \FILTER_VALIDATE_BOOL, \FILTER_NULL_ON_FAILURE) ?? throw new InvalidArgumentException(\sprintf('The "%s" header must be "true" or "false", "%s" given.', $header->getName(), $value));
+        if ('' === trim($value) || null === $boolean = filter_var($value, \FILTER_VALIDATE_BOOL, \FILTER_NULL_ON_FAILURE)) {
+            throw new InvalidArgumentException(\sprintf('The "%s" header must be "true" or "false", "%s" given.', $header->getName(), $value));
+        }
+
+        return $boolean;
     }
 
     /**

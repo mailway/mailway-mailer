@@ -10,21 +10,21 @@ use Symfony\Component\Mailer\Transport\TransportInterface;
 
 final class MailwayTransportFactory extends AbstractTransportFactory
 {
-    public function create(Dsn $dsn): TransportInterface
+    public function create(#[\SensitiveParameter] Dsn $dsn): TransportInterface
     {
         $host = 'default' === $dsn->getHost() ? null : $dsn->getHost();
         $region = $dsn->getOption('region');
         $sandbox = $dsn->getOption('sandbox', 'false');
 
-        // a typing error or an empty variable would otherwise send real emails, or send them outside the region
-        if ('' === $region) {
-            throw new InvalidArgumentException('The "region" option of a Mailway DSN must not be empty.');
+        // an invalid value would otherwise send real emails, or send them to another host
+        if (null !== $region && (!\is_string($region) || !preg_match('/^[a-z]+$/D', $region))) {
+            throw new InvalidArgumentException('The "region" option of a Mailway DSN must be the name of a region, such as "eu".');
         }
-        if ('' === $sandbox || null === $sandbox = filter_var($sandbox, \FILTER_VALIDATE_BOOL, \FILTER_NULL_ON_FAILURE)) {
+        if ((\is_string($sandbox) && '' === trim($sandbox)) || null === $sandbox = filter_var($sandbox, \FILTER_VALIDATE_BOOL, \FILTER_NULL_ON_FAILURE)) {
             throw new InvalidArgumentException('The "sandbox" option of a Mailway DSN must be "true" or "false".');
         }
 
-        // the host would win, and the emails would leave the region or the sandbox without a sign of it
+        // an explicit host overrides both options, so the emails would silently leave the region or the sandbox
         if ($host && ($region || $sandbox)) {
             throw new InvalidArgumentException('The "region" and "sandbox" options of a Mailway DSN require the "default" host.');
         }

@@ -19,7 +19,7 @@ use Symfony\Component\Mime\RawMessage;
 final class MailwaySmtpTransport extends EsmtpTransport
 {
     /**
-     * Ports 465 (the default) and 2465 use TLS from the start. Any other port uses STARTTLS.
+     * Ports 465 (the default) and 2465 use implicit TLS. Any other port uses STARTTLS.
      */
     public function __construct(string $username, #[\SensitiveParameter] string $password, ?string $host = null, ?int $port = null, ?EventDispatcherInterface $dispatcher = null, ?LoggerInterface $logger = null, ?string $region = null, bool $sandbox = false)
     {
@@ -48,7 +48,7 @@ final class MailwaySmtpTransport extends EsmtpTransport
         $original = $message->getOriginalMessage();
         if ($original instanceof Message) {
             foreach ($original->getHeaders()->all() as $name => $header) {
-                // The relay ignores the other options, so an email to hold back, for example, would be sent at once
+                // The relay ignores the other options, so a paused email, for example, would be sent immediately
                 if (str_starts_with($name, 'x-mailway-') && !\in_array($name, ['x-mailway-category', 'x-mailway-scheduled-at', 'x-mailway-tag'], true) && !str_starts_with($name, 'x-mailway-metadata-')) {
                     throw new InvalidArgumentException(\sprintf('The SMTP relay of Mailway does not support the "%s" header, use the "mailway+https" scheme instead.', $header->getName()));
                 }
@@ -64,7 +64,7 @@ final class MailwaySmtpTransport extends EsmtpTransport
     }
 
     /**
-     * Renames the headers of the tags and the metadata to the ones that the relay reads.
+     * Converts the tag and metadata headers to the ones that the relay reads.
      */
     private function addMailwayHeaders(Headers $headers): void
     {
