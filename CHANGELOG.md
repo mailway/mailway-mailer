@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0 (2026-12-28)
+
+- `mailway+smtp` sends tags, metadata and `X-Mailway-Category` to Mailway, as `mailway://` does. Before, it refused the category and left tags and metadata in the message as ordinary headers.
+- Open and click tracking: Mailway now acts on Symfony's `TrackingHeader` (`X-Track`) with both schemes, when the provider that sends the mail can turn tracking on or off for one mail. This needs no change in your app.
+
 ## 2.0.0 (2026-12-28)
 
 The same code as the Mailway bridge proposed to Symfony, plus the Laravel layer and the bundle.

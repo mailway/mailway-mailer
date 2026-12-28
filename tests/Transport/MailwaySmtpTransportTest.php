@@ -6,6 +6,8 @@ use Mailway\Mailer\Transport\MailwaySmtpTransport;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\Exception\InvalidArgumentException;
+use Symfony\Component\Mailer\Header\MetadataHeader;
+use Symfony\Component\Mailer\Header\TagHeader;
 use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Symfony\Component\Mailer\Transport\Smtp\Stream\AbstractStream;
 use Symfony\Component\Mime\Email;
@@ -60,6 +62,49 @@ class MailwaySmtpTransportTest extends TestCase
         $email->getHeaders()->addTextHeader('X-Mailway-Scheduled-At', '2027-01-04T09:00:00+01:00');
 
         $this->assertStringContainsString("X-Mailway-Scheduled-At: 2027-01-04T09:00:00+01:00\r\n", $this->createTransport()->send($email)->toString());
+    }
+
+    public function testTagsMetadataAndCategory(): void
+    {
+        $email = $this->createEmail();
+        $email->getHeaders()
+            ->add(new TagHeader('invoice'))
+            ->add(new TagHeader('paid'))
+            ->add(new MetadataHeader('user_id', '42'))
+            ->add(new MetadataHeader('name', 'Árpád'))
+            ->addTextHeader('X-Mailway-Category', 'Invoices');
+
+        $sent = $this->createTransport()->send($email)->toString();
+
+        $this->assertStringContainsString("X-Mailway-Tag: invoice\r\n", $sent);
+        $this->assertStringContainsString("X-Mailway-Tag: paid\r\n", $sent);
+        $this->assertStringContainsString("X-Mailway-Metadata-user_id: 42\r\n", $sent);
+        $this->assertStringContainsString("X-Mailway-Metadata-name: =?utf-8?Q?=C3=81rp=C3=A1d?=\r\n", $sent);
+        $this->assertStringContainsString("X-Mailway-Category: Invoices\r\n", $sent);
+        $this->assertStringNotContainsString("\r\nX-Tag:", $sent);
+        $this->assertStringNotContainsString("\r\nX-Metadata-", $sent);
+        $this->assertTrue($email->getHeaders()->has('X-Tag'), 'The email of the application must not change.');
+    }
+
+    public function testTagsOfASignedEmailStayInTheMessage(): void
+    {
+        $email = $this->createEmail();
+        $email->getHeaders()
+            ->addTextHeader('DKIM-Signature', 'v=1; a=rsa-sha256; h=from:x-tag; b=x')
+            ->add(new TagHeader('invoice'));
+
+        $sent = $this->createTransport()->send($email)->toString();
+
+        $this->assertStringContainsString("\r\nX-Tag: invoice\r\n", $sent);
+        $this->assertStringContainsString("\r\nX-Mailway-Tag: invoice\r\n", $sent);
+    }
+
+    public function testTheTrackingHeaderStaysInTheMessage(): void
+    {
+        $email = $this->createEmail();
+        $email->getHeaders()->addTextHeader('X-Track', 'opens=false; clicks=false');
+
+        $this->assertStringContainsString("\r\nX-Track: opens=false; clicks=false\r\n", $this->createTransport()->send($email)->toString());
     }
 
     public function testTheMessageIdIsTheMailIdOfMailway(): void
