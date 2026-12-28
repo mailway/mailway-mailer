@@ -20,9 +20,10 @@
     "require": {
         "php": ">=8.2",
         "psr/clock": "^1.0",
-        "symfony/http-client": "^6.4.51|^7.4.24|^8.1.12",
-        "symfony/mailer": "^6.4.51|^7.4.24|^8.1.12",
-        "symfony/mime": "^6.4|^7.0|^8.0"
+        "symfony/http-client": "^7.4.24|^8.1.12",
+        "symfony/mailer": "^7.4.24|^8.1.12",
+        "symfony/mime": "^7.4|^8.0",
+        "symfony/polyfill-php84": "^1.31"
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.64",
@@ -30,18 +31,19 @@
         "phpstan/phpstan": "^2.1",
         "phpstan/phpstan-phpunit": "^2.0",
         "phpunit/phpunit": "^11.5|^12.0",
-        "symfony/clock": "^6.4|^7.0|^8.0",
-        "symfony/framework-bundle": "^6.4|^7.0|^8.0",
-        "symfony/http-foundation": "^6.4|^7.0|^8.0",
-        "symfony/webhook": "^6.4|^7.0|^8.0"
+        "symfony/clock": "^7.4|^8.0",
+        "symfony/framework-bundle": "^7.4|^8.0",
+        "symfony/http-foundation": "^7.4|^8.0",
+        "symfony/webhook": "^7.4|^8.0"
     },
     "suggest": {
         "symfony/webhook": "To receive Mailway's signed webhooks as Symfony RemoteEvents."
     },
     "conflict": {
-        "symfony/framework-bundle": "<6.4",
-        "symfony/http-foundation": "<6.4",
-        "symfony/webhook": "<6.4"
+        "symfony/framework-bundle": "<7.4",
+        "symfony/http-foundation": "<7.4",
+        "symfony/mailway-mailer": "*",
+        "symfony/webhook": "<7.4"
     },
     "autoload": {
         "psr-4": {
@@ -55,7 +57,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "1.x-dev"
+            "dev-main": "2.x-dev"
         },
         "laravel": {
             "providers": [

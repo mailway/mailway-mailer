@@ -4,7 +4,6 @@ namespace Mailway\Mailer\Laravel;
 
 use Illuminate\Mail\MailManager;
 use Illuminate\Support\ServiceProvider;
-use Mailway\Mailer\Transport\MailwayHttpsTransport;
 use Mailway\Mailer\Transport\MailwayTransportFactory;
 use Symfony\Component\Mailer\Exception\InvalidArgumentException;
 use Symfony\Component\Mailer\Transport\Dsn;
@@ -21,8 +20,10 @@ use Symfony\Component\Mailer\Transport\TransportInterface;
  *     ],
  *
  * "key" sends each message as Laravel built it, over HTTPS, as mailway://
- * does, picking the sandbox for a mw_test_ key. "dsn" takes any Mailway DSN,
- * e.g. mailway://API_KEY@default or mailway+smtp://USERNAME:PASSWORD@default.
+ * does, picking the sandbox for a mw_test_ key. "region" and "sandbox" beside
+ * it are the options of the DSN. "dsn" takes any Mailway DSN,
+ * e.g. mailway://API_KEY@default?region=eu or
+ * mailway+smtp://USERNAME:PASSWORD@default.
  * Without either, the key is read from config('services.mailway.key').
  */
 final class MailwayServiceProvider extends ServiceProvider
@@ -50,7 +51,14 @@ final class MailwayServiceProvider extends ServiceProvider
      */
     public static function createTransport(array $config): TransportInterface
     {
+        // An option left out, or null as env() gives for a missing variable, is not set.
+        $options = array_filter(['region' => $config['region'] ?? null, 'sandbox' => $config['sandbox'] ?? null], static fn (mixed $option): bool => null !== $option);
+
         if (\is_string($config['dsn'] ?? null) && '' !== $config['dsn']) {
+            if ($options) {
+                throw new InvalidArgumentException('The "mailway" mailer has a "dsn", so set "region" and "sandbox" in it, for example "?region=eu".');
+            }
+
             return (new MailwayTransportFactory())->create(Dsn::fromString($config['dsn']));
         }
 
@@ -59,6 +67,6 @@ final class MailwayServiceProvider extends ServiceProvider
             throw new InvalidArgumentException('The "mailway" mailer needs an API key: set "key" (or "dsn") on the mailer in config/mail.php, or "key" in config/services.php under "mailway".');
         }
 
-        return new MailwayHttpsTransport($key);
+        return (new MailwayTransportFactory())->create(new Dsn('mailway', 'default', $key, null, null, $options));
     }
 }

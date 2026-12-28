@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.0.0 (unreleased)
+
+The same code as the Mailway bridge proposed to Symfony, plus the Laravel layer and the bundle.
+
+- New DSN options: `region=eu` makes Mailway always receive your mail in the European Union, and `sandbox=true` uses the sandbox. Both need the host `default`, and a value that isn't valid is refused. Version 1 ignored them without a word. The Laravel mailer takes both beside its `key`.
+- Webhooks: a report about several recipients becomes one Symfony event for each of them, each with its own reason. Version 1 gave only the first.
+- Webhooks: `mail.failed` with the reason `provider_refused` is now a `BOUNCE`, because no `mail.bounced` follows it.
+- `mailway+smtp` takes Symfony's `require_tls` option.
+
+### Upgrading
+
+- `mailway+api` and `MailwayApiTransport` are gone. Use `mailway://`. With `mailway+api`, Symfony's option to redirect all mail (`framework.mailer.envelope.recipients`) redirected only the To recipients: the real Cc and Bcc recipients still got the mail.
+- `MailwayHttpsTransport` is now `MailwayHttpTransport`.
+- The `MailwayApiTransport::HEADER_*` constants are gone: write the header names.
+- Set `X-Mailway-Scheduled-At` as text in the RFC 3339 format. A date header is refused by Mailway.
+- If your app signs its mail with DKIM, list the option headers you use, `X-Tag` and `X-Metadata-*` included, in `headers_to_ignore`. A header that the signature covers now stays in the message, where the recipient can read it. Version 1 removed the headers before `framework.mailer.dkim_signer` signed the message, and refused a message that was already signed over one.
+- A text header named `X-Tag` or `X-Metadata-*` is now an option too, not only Symfony's `TagHeader` and `MetadataHeader`. A tag Mailway can't take, such as one with a space, is refused.
+- `getReason()` of a `mail.failed` event is now Mailway's description of the error when there is one. Compare the reason with `$event->getPayload()['data']['reason']`.
+- `MailwayRequestParser` needs its converter as the first argument, and `parse()` returns a list of events.
+- `MailwaySmtpTransport::DEFAULT_HOST` and `DEFAULT_PORT` are gone.
+- Symfony 7.4 or later is required. Symfony before 7.2 can't take several events from one webhook. Composer keeps version 1.2 on Symfony 6.4.
+- The package can't be installed together with `symfony/mailway-mailer`, which answers the same DSNs.
+
 ## 1.2.0 (2026-12-06)
 
 Scheduling over SMTP, and further ahead.

@@ -15,8 +15,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 /**
  * Registers Mailway in a Symfony application, as FrameworkBundle registers
  * its own mailer bridges: the transport factory, so a "mailway://",
- * "mailway+api://", "mailway+https://" or "mailway+smtp://" MAILER_DSN works,
- * and, with symfony/webhook installed, the webhook parser as
+ * "mailway+https://" or "mailway+smtp://" MAILER_DSN works, and, with symfony/webhook installed, the webhook parser as
  * "mailer.webhook.request_parser.mailway". Symfony Flex enables the bundle
  * when the package is installed.
  */

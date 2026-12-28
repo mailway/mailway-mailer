@@ -8,7 +8,7 @@ use Illuminate\Mail\Mailer;
 use Illuminate\Support\Facades\Mail;
 use Mailway\Mailer\Laravel\MailwayServiceProvider;
 use Mailway\Mailer\Laravel\VerifyMailwaySignature;
-use Mailway\Mailer\Transport\MailwayHttpsTransport;
+use Mailway\Mailer\Transport\MailwayHttpTransport;
 use Mailway\Mailer\Transport\MailwaySmtpTransport;
 use Mailway\Mailer\Webhook\MailwaySignature;
 use Orchestra\Testbench\TestCase;
@@ -42,7 +42,7 @@ class MailwayServiceProviderTest extends TestCase
 
         $this->assertSame(['transport' => 'mailway'], config('mail.mailers.mailway'));
         $this->assertSame(self::SECRET, config('services.mailway.webhook_secret'));
-        $this->assertInstanceOf(MailwayHttpsTransport::class, $this->mailwayTransport());
+        $this->assertInstanceOf(MailwayHttpTransport::class, $this->mailwayTransport());
     }
 
     public function testTheApplicationsOwnConfigWins(): void
@@ -85,7 +85,7 @@ class MailwayServiceProviderTest extends TestCase
 
         $transport = $this->mailwayTransport();
 
-        $this->assertInstanceOf(MailwayHttpsTransport::class, $transport);
+        $this->assertInstanceOf(MailwayHttpTransport::class, $transport);
         $this->assertSame('mailway+https://api.mailway.dev', (string) $transport);
     }
 
@@ -96,7 +96,7 @@ class MailwayServiceProviderTest extends TestCase
             'services.mailway.key' => self::KEY,
         ]);
 
-        $this->assertInstanceOf(MailwayHttpsTransport::class, $this->mailwayTransport());
+        $this->assertInstanceOf(MailwayHttpTransport::class, $this->mailwayTransport());
     }
 
     public function testDsnBuildsAnyMailwayTransport(): void
@@ -107,6 +107,47 @@ class MailwayServiceProviderTest extends TestCase
 
         $this->assertInstanceOf(MailwaySmtpTransport::class, $transport);
         $this->assertSame('smtps://smtp.mailway.net', (string) $transport);
+    }
+
+    public function testTheDsnTakesTheRegionAndTheSandbox(): void
+    {
+        config(['mail.mailers.mailway' => ['transport' => 'mailway', 'dsn' => 'mailway+smtp://USERNAME:PASSWORD@default?region=eu&sandbox=true']]);
+
+        $this->assertSame('smtps://smtp.eu.mailway.dev', (string) $this->mailwayTransport());
+    }
+
+    public function testTheKeyTakesTheRegionAndTheSandbox(): void
+    {
+        config(['mail.mailers.mailway' => ['transport' => 'mailway', 'key' => 'mw_live_KEY', 'region' => 'eu', 'sandbox' => true]]);
+
+        $this->assertSame('mailway+https://api.eu.mailway.dev', (string) $this->mailwayTransport());
+    }
+
+    public function testOptionsThatAreNotSetAreIgnored(): void
+    {
+        config(['mail.mailers.mailway' => ['transport' => 'mailway', 'key' => 'mw_live_KEY', 'region' => null, 'sandbox' => false]]);
+
+        $this->assertSame('mailway+https://api.mailway.net', (string) $this->mailwayTransport());
+    }
+
+    public function testAnInvalidSandboxIsRefused(): void
+    {
+        config(['mail.mailers.mailway' => ['transport' => 'mailway', 'key' => 'mw_live_KEY', 'sandbox' => 'ture']]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The "sandbox" option of a Mailway DSN must be "true" or "false".');
+
+        $this->mailwayTransport();
+    }
+
+    public function testOptionsBesideADsnAreRefused(): void
+    {
+        config(['mail.mailers.mailway' => ['transport' => 'mailway', 'dsn' => 'mailway+smtp://USERNAME:PASSWORD@default', 'sandbox' => true]]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The "mailway" mailer has a "dsn", so set "region" and "sandbox" in it');
+
+        $this->mailwayTransport();
     }
 
     public function testMissingKeyIsAClearError(): void

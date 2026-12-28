@@ -4,150 +4,161 @@ namespace Mailway\Mailer\Tests\Webhook;
 
 use Mailway\Mailer\RemoteEvent\MailwayPayloadConverter;
 use Mailway\Mailer\Webhook\MailwayRequestParser;
-use Mailway\Mailer\Webhook\MailwaySignature;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Mailer\Exception\InvalidArgumentException;
-use Symfony\Component\RemoteEvent\RemoteEvent;
 use Symfony\Component\Webhook\Client\RequestParserInterface;
 use Symfony\Component\Webhook\Exception\RejectWebhookException;
 use Symfony\Component\Webhook\Test\AbstractRequestParserTestCase;
 
-/**
- * Symfony's AbstractRequestParserTestCase parses each Fixtures/*.json, signed
- * as Mailway signs it, and compares it with the RemoteEvent in the .php file
- * of the same name (testParse).
- */
 class MailwayRequestParserTest extends AbstractRequestParserTestCase
 {
-    private const SECRET = 'whsec_5f0c2e9a7b1d43e8a6c2f19d0b7e4a31';
-    private const TIMESTAMP = 1793567112;
+    private const SECRET = 'whsec_4f1c2b7e9a3d5c6b8e0f1a2b3c4d5e6f';
+    private const TIMESTAMP = 1793567116;
 
-    public function testEveryMailwayEventTypeHasAFixture(): void
+    #[DataProvider('getStaleClockOffsets')]
+    public function testStaleTimestampIsRejected(int $offset): void
     {
-        $types = array_map(static fn (string $file): string => json_decode((string) file_get_contents($file), true)['type'], glob(__DIR__.'/Fixtures/*.json') ?: []);
-
-        foreach (['mail.accepted', 'mail.sent', 'mail.delivered', 'mail.bounced', 'mail.delayed', 'mail.complained', 'mail.failed', 'mail.suppressed', 'webhook.test'] as $type) {
-            $this->assertContains($type, $types);
-        }
-    }
-
-    public function testAnEventTypeAddedLaterStillParses(): void
-    {
-        $payload = '{"id":"we.01kx0q8d2e3f4g5h6j7k8m9n0z","type":"mail.opened","created_at":"2026-11-01T21:05:12.345Z","data":{"mail":{"uid":"m.01kx0q6v8b5q2c7m3n4p5r6s7t"}}}';
-
-        $event = $this->createParser()->parse($this->createRequest($payload), self::SECRET);
-
-        $this->assertInstanceOf(RemoteEvent::class, $event);
-        $this->assertSame('mail.opened', $event->getName());
-        $this->assertSame('m.01kx0q6v8b5q2c7m3n4p5r6s7t', $event->getId());
-    }
-
-    /**
-     * @return iterable<string, array{int, bool}>
-     */
-    public static function getClockOffsets(): iterable
-    {
-        yield 'at the past edge' => [300, true];
-        yield 'at the future edge' => [-300, true];
-        yield 'too old' => [301, false];
-        yield 'too far in the future' => [-301, false];
-    }
-
-    #[DataProvider('getClockOffsets')]
-    public function testTimestampWindow(int $offset, bool $accepted): void
-    {
-        $request = $this->createRequest($this->fixture('delivered'));
-        $parser = new MailwayRequestParser(new MailwayPayloadConverter(), new MockClock('@'.(self::TIMESTAMP + $offset)));
-
-        if (!$accepted) {
-            $this->expectException(RejectWebhookException::class);
-            $this->expectExceptionMessage('The signature timestamp differs from this server\'s clock by more than 300 seconds.');
-        }
-
-        $this->assertNotNull($parser->parse($request, self::SECRET));
-    }
-
-    public function testWrongSecretIsRejected(): void
-    {
-        $this->expectException(RejectWebhookException::class);
-        $this->expectExceptionMessage('The signature does not match.');
-
-        $this->createParser()->parse($this->createRequest($this->fixture('delivered')), 'whsec_00000000000000000000000000000000');
-    }
-
-    public function testTamperedBodyIsRejectedBeforeItIsParsed(): void
-    {
-        $request = $this->createRequest($this->fixture('delivered'));
-        $tampered = Request::create('/', 'POST', [], [], [], $request->server->all(), '{"id":"we.x","type":"mail.delivered","data":{}}');
+        $request = $this->createRequest($this->getPayload());
 
         $this->expectException(RejectWebhookException::class);
-        $this->expectExceptionMessage('The signature does not match.');
+        $this->expectExceptionMessage('Timestamp is outside the allowed time window.');
 
-        $this->createParser()->parse($tampered, self::SECRET);
+        $this->createRequestParser($offset)->parse($request, self::SECRET);
     }
 
-    public function testMissingSignatureHeaderIsRejected(): void
+    public static function getStaleClockOffsets(): iterable
     {
-        $request = Request::create('/', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], $this->fixture('delivered'));
+        yield 'too old' => [301];
+        yield 'too far in the future' => [-301];
+    }
+
+    #[DataProvider('getToleratedClockOffsets')]
+    public function testTimestampWithinTheToleranceIsAccepted(int $offset): void
+    {
+        $request = $this->createRequest($this->getPayload());
+
+        $this->assertNotNull($this->createRequestParser($offset)->parse($request, self::SECRET));
+    }
+
+    public static function getToleratedClockOffsets(): iterable
+    {
+        yield 'at the past edge' => [300];
+        yield 'at the future edge' => [-300];
+    }
+
+    public function testTheTimestampIsCheckedAgainstTheSystemTimeWithoutAClock(): void
+    {
+        $this->expectException(RejectWebhookException::class);
+        $this->expectExceptionMessage('Timestamp is outside the allowed time window.');
+
+        (new MailwayRequestParser(new MailwayPayloadConverter()))->parse($this->createRequest($this->getPayload(), 1), self::SECRET);
+    }
+
+    #[DataProvider('getSignaturePositions')]
+    public function testAnyMatchingSignatureIsAccepted(string $format): void
+    {
+        $request = $this->createRequest($this->getPayload());
+        [$timestamp, $signature] = explode(',', $request->headers->get('X-Mailway-Signature'));
+        $request->headers->set('X-Mailway-Signature', \sprintf($format, $timestamp, $signature, 'v1='.str_repeat('0', 64)));
+
+        $this->assertNotNull($this->createRequestParser()->parse($request, self::SECRET));
+    }
+
+    public static function getSignaturePositions(): iterable
+    {
+        yield 'first' => ['%1$s,%2$s,%3$s'];
+        yield 'last' => ['%1$s,%3$s,%2$s'];
+        yield 'after a space' => ['%1$s, %2$s'];
+    }
+
+    public function testAnotherSecretIsRejected(): void
+    {
+        $this->expectException(RejectWebhookException::class);
+        $this->expectExceptionMessage('Invalid signature.');
+
+        $this->createRequestParser()->parse($this->createRequest($this->getPayload()), 'whsec_00000000000000000000000000000000');
+    }
+
+    public function testAChangedBodyIsRejected(): void
+    {
+        $headers = $this->createRequest($this->getPayload())->headers;
+        $request = $this->createRequest(str_replace('customer@', 'attacker@', $this->getPayload()));
+        $request->headers->replace($headers->all());
 
         $this->expectException(RejectWebhookException::class);
-        $this->expectExceptionMessage('The X-Mailway-Signature header is missing.');
+        $this->expectExceptionMessage('Invalid signature.');
 
-        $this->createParser()->parse($request, self::SECRET);
+        $this->createRequestParser()->parse($request, self::SECRET);
     }
 
-    public function testANonJsonBodyDoesNotMatch(): void
+    #[DataProvider('getMalformedSignatures')]
+    public function testMalformedSignatureIsRejected(string $signature): void
     {
-        $request = Request::create('/', 'POST', [], [], [], [
-            'HTTP_X_MAILWAY_SIGNATURE' => MailwaySignature::sign('event=delivered', self::SECRET, self::TIMESTAMP),
-        ], 'event=delivered');
+        $request = $this->createRequest($this->getPayload());
+        $request->headers->set('X-Mailway-Signature', $signature);
+
+        $this->expectException(RejectWebhookException::class);
+        $this->expectExceptionMessage('Invalid signature.');
+
+        $this->createRequestParser()->parse($request, self::SECRET);
+    }
+
+    public static function getMalformedSignatures(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'no timestamp' => ['v1=5257a869e7'];
+        yield 'timestamp is not a number' => ['t=now,v1=5257a869e7'];
+        yield 'no signature' => ['t='.self::TIMESTAMP];
+        yield 'empty signature' => ['t='.self::TIMESTAMP.',v1='];
+    }
+
+    #[DataProvider('getOtherRequests')]
+    public function testOtherRequestIsRejected(\Closure $change): void
+    {
+        $request = $this->createRequest($this->getPayload());
+        $change($request);
 
         $this->expectException(RejectWebhookException::class);
         $this->expectExceptionMessage('Request does not match.');
 
-        $this->createParser()->parse($request, self::SECRET);
+        $this->createRequestParser()->parse($request, self::SECRET);
     }
 
-    public function testMalformedSignatureHeaderIsRejected(): void
+    public static function getOtherRequests(): iterable
     {
-        $request = $this->createRequest($this->fixture('delivered'));
-        $request->headers->set(MailwaySignature::HEADER, 'v1=abc');
-
-        $this->expectException(RejectWebhookException::class);
-        $this->expectExceptionMessage('The X-Mailway-Signature header is malformed');
-
-        $this->createParser()->parse($request, self::SECRET);
+        yield 'no signature' => [static fn (Request $request) => $request->headers->remove('X-Mailway-Signature')];
+        yield 'not a POST' => [static fn (Request $request) => $request->setMethod('PUT')];
     }
 
-    public function testSignedButMalformedPayloadIsRejected(): void
+    public function testABodyThatIsNotJsonIsRejected(): void
+    {
+        $this->expectException(RejectWebhookException::class);
+        $this->expectExceptionMessage('Request does not match.');
+
+        $this->createRequestParser()->parse($this->createRequest('mail.delivered'), self::SECRET);
+    }
+
+    public function testMalformedPayloadIsRejected(): void
     {
         $this->expectException(RejectWebhookException::class);
         $this->expectExceptionMessage('Payload is malformed.');
 
-        $this->createParser()->parse($this->createRequest('{"type":"mail.delivered"}'), self::SECRET);
+        $this->createRequestParser()->parse($this->createRequest('{"id":"we.01kx0q8d2e3f4g5h6j7k8m9n0r"}'), self::SECRET);
     }
 
-    public function testDeliveryEventWithoutAMailUidIsRejected(): void
-    {
-        $this->expectException(RejectWebhookException::class);
-        $this->expectExceptionMessage('Payload is missing "data.mail.uid".');
-
-        $this->createParser()->parse($this->createRequest('{"id":"we.x","type":"mail.delivered","created_at":"2026-11-01T21:05:12.345Z","data":{}}'), self::SECRET);
-    }
-
-    public function testEmptySecretIsAConfigurationError(): void
+    public function testEmptySecretIsRefused(): void
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('A non-empty secret is required.');
 
-        $this->createParser()->parse($this->createRequest($this->fixture('delivered')), '');
+        $this->createRequestParser()->parse($this->createRequest($this->getPayload()), '');
     }
 
-    protected function createRequestParser(): RequestParserInterface
+    protected function createRequestParser(int $offset = 0): RequestParserInterface
     {
-        return $this->createParser();
+        return new MailwayRequestParser(new MailwayPayloadConverter(), new MockClock('@'.(self::TIMESTAMP + $offset)));
     }
 
     protected function getSecret(): string
@@ -155,30 +166,16 @@ class MailwayRequestParserTest extends AbstractRequestParserTestCase
         return self::SECRET;
     }
 
-    private function createParser(): MailwayRequestParser
+    protected function createRequest(string $payload, int $timestamp = self::TIMESTAMP): Request
     {
-        return new MailwayRequestParser(new MailwayPayloadConverter(), new MockClock('@'.self::TIMESTAMP));
-    }
-
-    /**
-     * The request Mailway's DeliverWebhook job sends: the raw JSON body,
-     * signed over "<t>.<body>" with the endpoint's secret.
-     */
-    protected function createRequest(string $payload): Request
-    {
-        $payload = rtrim($payload, "\n");
-
         return Request::create('/', 'POST', [], [], [], [
             'CONTENT_TYPE' => 'application/json',
-            'HTTP_USER_AGENT' => 'Mailway-Webhooks/1.0',
-            'HTTP_X_MAILWAY_EVENT' => json_decode($payload, true)['type'] ?? '',
-            'HTTP_X_MAILWAY_DELIVERY' => json_decode($payload, true)['id'] ?? '',
-            'HTTP_X_MAILWAY_SIGNATURE' => MailwaySignature::sign($payload, self::SECRET, self::TIMESTAMP),
+            'HTTP_X_MAILWAY_SIGNATURE' => 't='.$timestamp.',v1='.hash_hmac('sha256', $timestamp.'.'.$payload, self::SECRET),
         ], $payload);
     }
 
-    private function fixture(string $name): string
+    private function getPayload(): string
     {
-        return (string) file_get_contents(__DIR__.'/Fixtures/'.$name.'.json');
+        return file_get_contents(__DIR__.'/Fixtures/delivered.json');
     }
 }

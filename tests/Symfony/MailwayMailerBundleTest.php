@@ -3,8 +3,7 @@
 namespace Mailway\Mailer\Tests\Symfony;
 
 use Mailway\Mailer\MailwayMailerBundle;
-use Mailway\Mailer\Transport\MailwayApiTransport;
-use Mailway\Mailer\Transport\MailwayHttpsTransport;
+use Mailway\Mailer\Transport\MailwayHttpTransport;
 use Mailway\Mailer\Transport\MailwaySmtpTransport;
 use Mailway\Mailer\Webhook\MailwayRequestParser;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -30,9 +29,9 @@ class MailwayMailerBundleTest extends TestCase
      */
     public static function getDsns(): iterable
     {
-        yield 'plain mailway' => ['mailway://'.self::KEY.'@default', MailwayHttpsTransport::class, 'mailway+https://api.mailway.net'];
-        yield 'https' => ['mailway+https://'.self::KEY.'@default', MailwayHttpsTransport::class, 'mailway+https://api.mailway.net'];
-        yield 'api' => ['mailway+api://'.self::KEY.'@default', MailwayApiTransport::class, 'mailway+api://api.mailway.net'];
+        yield 'plain mailway' => ['mailway://'.self::KEY.'@default', MailwayHttpTransport::class, 'mailway+https://api.mailway.net'];
+        yield 'https' => ['mailway+https://'.self::KEY.'@default', MailwayHttpTransport::class, 'mailway+https://api.mailway.net'];
+        yield 'region and sandbox' => ['mailway+smtp://USERNAME:PASSWORD@default?region=eu&sandbox=true', MailwaySmtpTransport::class, 'smtps://smtp.eu.mailway.dev'];
         yield 'smtp' => ['mailway+smtp://mw_user_01kx0q6v8b5q2c7m3n4p5r6s7t:mw_pass_0123456789abcdefghijABCDEFGHIJ0123456789@default', MailwaySmtpTransport::class, 'smtps://smtp.mailway.net'];
     }
 

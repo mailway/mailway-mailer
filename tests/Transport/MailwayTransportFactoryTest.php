@@ -2,12 +2,13 @@
 
 namespace Mailway\Mailer\Tests\Transport;
 
-use Mailway\Mailer\Transport\MailwayApiTransport;
-use Mailway\Mailer\Transport\MailwayHttpsTransport;
+use Mailway\Mailer\Transport\MailwayHttpTransport;
 use Mailway\Mailer\Transport\MailwaySmtpTransport;
 use Mailway\Mailer\Transport\MailwayTransportFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\Mailer\Exception\InvalidArgumentException;
 use Symfony\Component\Mailer\Test\AbstractTransportFactoryTestCase;
 use Symfony\Component\Mailer\Test\IncompleteDsnTestTrait;
 use Symfony\Component\Mailer\Transport\Dsn;
@@ -17,103 +18,131 @@ class MailwayTransportFactoryTest extends AbstractTransportFactoryTestCase
 {
     use IncompleteDsnTestTrait;
 
-    private const KEY = 'mw_live_0123456789abcdefghijABCDEFGHIJ0123456789';
-    private const SMTP_USER = 'mw_user_01kx0q6v8b5q2c7m3n4p5r6s7t';
-    private const SMTP_PASSWORD = 'mw_pass_0123456789abcdefghijABCDEFGHIJ0123456789';
-
-    // Not $client / $logger: Symfony 6.4's TransportFactoryTestCase has
-    // instance properties by those names.
-    private static ?MockHttpClient $mockClient = null;
-    private static ?NullLogger $nullLogger = null;
-
     public function getFactory(): TransportFactoryInterface
     {
-        return new MailwayTransportFactory(null, self::client(), self::logger());
+        return new MailwayTransportFactory(null, new MockHttpClient(), new NullLogger());
     }
 
     public static function supportsProvider(): iterable
     {
-        yield [new Dsn('mailway', 'default'), true];
-        yield [new Dsn('mailway+api', 'default'), true];
-        yield [new Dsn('mailway+smtp', 'default'), true];
-        yield [new Dsn('mailway+api', 'example.com'), true];
-        yield [new Dsn('mailway+https', 'default'), true];
-        yield [new Dsn('mailway+http', 'default'), false];
-        yield [new Dsn('resend+api', 'default'), false];
+        yield [
+            new Dsn('mailway', 'default'),
+            true,
+        ];
+
+        yield [
+            new Dsn('mailway+https', 'default'),
+            true,
+        ];
+
+        yield [
+            new Dsn('mailway+smtp', 'default'),
+            true,
+        ];
+
+        yield [
+            new Dsn('mailway+api', 'default'),
+            false,
+        ];
     }
 
     public static function createProvider(): iterable
     {
-        $client = self::client();
-        $logger = self::logger();
+        $logger = new NullLogger();
 
-        yield 'api' => [
-            new Dsn('mailway+api', 'default', self::KEY),
-            new MailwayApiTransport(self::KEY, $client, null, $logger),
+        yield [
+            new Dsn('mailway', 'default', self::USER),
+            new MailwayHttpTransport(self::USER, new MockHttpClient(), null, $logger),
         ];
 
-        yield 'api with host and port' => [
-            new Dsn('mailway+api', 'example.com', self::KEY, null, 8443),
-            (new MailwayApiTransport(self::KEY, $client, null, $logger))->setHost('example.com')->setPort(8443),
+        yield [
+            new Dsn('mailway+https', 'default', self::USER),
+            new MailwayHttpTransport(self::USER, new MockHttpClient(), null, $logger),
         ];
 
-        yield 'https' => [
-            new Dsn('mailway+https', 'default', self::KEY),
-            new MailwayHttpsTransport(self::KEY, $client, null, $logger),
+        yield [
+            new Dsn('mailway+https', 'example.com', self::USER, null, 8080),
+            (new MailwayHttpTransport(self::USER, new MockHttpClient(), null, $logger))->setHost('example.com')->setPort(8080),
         ];
 
-        yield 'https with host and port' => [
-            new Dsn('mailway+https', 'example.com', self::KEY, null, 8443),
-            (new MailwayHttpsTransport(self::KEY, $client, null, $logger))->setHost('example.com')->setPort(8443),
+        yield [
+            new Dsn('mailway+smtp', 'default', self::USER, self::PASSWORD),
+            new MailwaySmtpTransport(self::USER, self::PASSWORD, null, null, null, $logger),
         ];
 
-        yield 'mailway is https' => [
-            new Dsn('mailway', 'default', self::KEY),
-            new MailwayHttpsTransport(self::KEY, $client, null, $logger),
+        yield [
+            new Dsn('mailway+smtp', 'smtp.mailway.dev', self::USER, self::PASSWORD, 587),
+            new MailwaySmtpTransport(self::USER, self::PASSWORD, 'smtp.mailway.dev', 587, null, $logger),
         ];
 
-        yield 'mailway with host and port' => [
-            new Dsn('mailway', 'example.com', self::KEY, null, 8443),
-            (new MailwayHttpsTransport(self::KEY, $client, null, $logger))->setHost('example.com')->setPort(8443),
+        yield [
+            new Dsn('mailway+https', 'default', self::USER, null, null, ['region' => 'eu', 'sandbox' => 'true']),
+            new MailwayHttpTransport(self::USER, new MockHttpClient(), null, $logger, 'eu', true),
         ];
 
-        yield 'smtp' => [
-            new Dsn('mailway+smtp', 'default', self::SMTP_USER, self::SMTP_PASSWORD),
-            new MailwaySmtpTransport(self::SMTP_USER, self::SMTP_PASSWORD, null, null, null, $logger),
-        ];
-
-        yield 'smtp sandbox on 587' => [
-            new Dsn('mailway+smtp', 'smtp.mailway.dev', self::SMTP_USER, self::SMTP_PASSWORD, 587),
-            new MailwaySmtpTransport(self::SMTP_USER, self::SMTP_PASSWORD, 'smtp.mailway.dev', 587, null, $logger),
+        yield [
+            new Dsn('mailway+smtp', 'default', self::USER, self::PASSWORD, null, ['region' => 'eu', 'sandbox' => 'true']),
+            new MailwaySmtpTransport(self::USER, self::PASSWORD, null, null, null, $logger, 'eu', true),
         ];
     }
 
     public static function unsupportedSchemeProvider(): iterable
     {
         yield [
-            new Dsn('mailway+foo', 'default', self::KEY),
-            'The "mailway+foo" scheme is not supported; supported schemes for mailer "mailway" are: "mailway", "mailway+api", "mailway+https", "mailway+smtp".',
+            new Dsn('mailway+foo', 'default', self::USER),
+            'The "mailway+foo" scheme is not supported; supported schemes for mailer "mailway" are: "mailway", "mailway+https", "mailway+smtp".',
         ];
     }
 
-    /**
-     * @return iterable<string, array{Dsn}>
-     */
     public static function incompleteDsnProvider(): iterable
     {
-        yield 'api without a key' => [new Dsn('mailway+api', 'default')];
-        yield 'https without a key' => [new Dsn('mailway+https', 'default')];
-        yield 'smtp without a password' => [new Dsn('mailway+smtp', 'default', self::SMTP_USER)];
-        yield 'mailway without a key' => [new Dsn('mailway', 'default')];
+        yield [new Dsn('mailway', 'default')];
+        yield [new Dsn('mailway+https', 'default')];
+        yield [new Dsn('mailway+smtp', 'default')];
+        yield [new Dsn('mailway+smtp', 'default', self::USER)];
     }
 
-    private static function client(): MockHttpClient
+    #[DataProvider('getOptionsThatSelectTheHost')]
+    public function testOptionsThatSelectTheHostAreRefusedWithAnotherHost(array $options): void
     {
-        return self::$mockClient ??= new MockHttpClient();
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The "region" and "sandbox" options of a Mailway DSN require the "default" host.');
+
+        $this->getFactory()->create(new Dsn('mailway+smtp', 'smtp.mailway.net', self::USER, self::PASSWORD, null, $options));
     }
 
-    private static function logger(): NullLogger
+    public static function getOptionsThatSelectTheHost(): iterable
     {
-        return self::$nullLogger ??= new NullLogger();
+        yield [['region' => 'eu']];
+        yield [['sandbox' => 'true']];
+    }
+
+    #[DataProvider('getInvalidOptions')]
+    public function testInvalidOptionsAreRefused(string $dsn, string $message): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+
+        $this->getFactory()->create(Dsn::fromString($dsn));
+    }
+
+    public static function getInvalidOptions(): iterable
+    {
+        yield 'typing error' => ['mailway+smtp://USERNAME:PASSWORD@default?sandbox=ture', 'The "sandbox" option of a Mailway DSN must be "true" or "false".'];
+        yield 'empty sandbox' => ['mailway+smtp://USERNAME:PASSWORD@default?sandbox=', 'The "sandbox" option of a Mailway DSN must be "true" or "false".'];
+        yield 'empty region' => ['mailway+https://API_KEY@default?region=', 'The "region" option of a Mailway DSN must not be empty.'];
+    }
+
+    public function testTheSandboxCanBeTurnedOff(): void
+    {
+        $this->assertSame('smtps://smtp.mailway.net', (string) $this->getFactory()->create(Dsn::fromString('mailway+smtp://USERNAME:PASSWORD@default?sandbox=false')));
+    }
+
+    public function testRequireTlsOption(): void
+    {
+        $factory = $this->getFactory();
+
+        $this->assertTrue($factory->create(new Dsn('mailway+smtp', 'default', self::USER, self::PASSWORD, 587))->isTlsRequired());
+        $this->assertFalse($factory->create(new Dsn('mailway+smtp', 'default', self::USER, self::PASSWORD, 587, ['require_tls' => 'false']))->isTlsRequired());
     }
 }

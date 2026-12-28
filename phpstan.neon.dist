@@ -10,21 +10,30 @@ parameters:
     excludePaths:
         # Expected-event fixtures: data files included by the parser test.
         - tests/Webhook/Fixtures
-        # Symfony < 7.2 shims: version-guarded, and the classes they alias
-        # don't exist on the installed (newest) Symfony.
-        - tests/bootstrap.php
-        - tests/Polyfill
+        # The same tests as in Symfony's own Mailway bridge, in Symfony's style.
+        - tests/RemoteEvent
+        - tests/Transport
+        - tests/Webhook/MailwayRequestParserTest.php
     ignoreErrors:
-        # PHPStan analyses against the installed (newest) Symfony, where
-        # EsmtpTransport::setRequireTls() exists. It arrived in Symfony 7.3,
-        # and the 6.4 floor (CI's symfony-64 job) is where these checks are false.
+        # src/RemoteEvent, src/Transport and src/Webhook/MailwayRequestParser.php
+        # are the code of Symfony's Mailway bridge, kept identical to it.
         -
-            identifier: function.alreadyNarrowedType
-            message: '#setRequireTls#'
-            path: src/Transport/MailwaySmtpTransport.php
+            identifier: missingType.iterableValue
+            paths:
+                - src/RemoteEvent
+                - src/Transport
+        # AbstractHttpTransport always sets the client.
+        -
+            identifier: method.nonObject
+            path: src/Transport/MailwayHttpTransport.php
             count: 1
+        # preg_replace() with a constant, valid pattern.
         -
-            identifier: function.alreadyNarrowedType
-            message: '#setRequireTls#'
-            path: tests/Transport/MailwaySmtpTransportTest.php
+            identifier: argument.type
+            path: src/Transport/MailwayHttpTransport.php
+            count: 1
+        # The request matcher requires the header.
+        -
+            identifier: argument.type
+            path: src/Webhook/MailwayRequestParser.php
             count: 1
