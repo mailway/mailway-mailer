@@ -9,4 +9,4 @@ $event->setTags(['invoice']);
 $event->setMetadata(['order_id' => '84412']);
 $event->setReason('smtp; 550 5.1.1 user unknown');
 
-return $event;
+return [$event];

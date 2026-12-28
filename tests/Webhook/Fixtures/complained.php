@@ -8,4 +8,4 @@ $event->setRecipientEmail('customer@example.org');
 $event->setTags(['invoice']);
 $event->setMetadata(['order_id' => '84412']);
 
-return $event;
+return [$event];

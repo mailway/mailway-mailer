@@ -24,7 +24,7 @@ composer require mailway/mailway-mailer -W
 
 `-W` lets Composer update Symfony Mailer and HttpClient to their patched releases if your app is locked to older ones.
 
-Requires PHP 8.2 or later, and Symfony Mailer and HttpClient 6.4 (6.4.51 or later), 7.4 (7.4.24 or later), or 8.1.12 or later. Earlier releases have known security issues. Two of them ([CVE-2026-133751](https://symfony.com/cve-2026-133751), [CVE-2026-133755](https://symfony.com/cve-2026-133755)) are in the STARTTLS upgrade that `mailway+smtp` relies on with Symfony Mailer 7.4 and 8. The Laravel integration needs Laravel 11 or later.
+Requires PHP 8.2 or later, and Symfony Mailer and HttpClient 7.4 (7.4.24 or later) or 8.1.12 or later. Earlier releases have known security issues. Two of them ([CVE-2026-133751](https://symfony.com/cve-2026-133751), [CVE-2026-133755](https://symfony.com/cve-2026-133755)) are in the STARTTLS upgrade that `mailway+smtp` relies on. The Laravel integration needs Laravel 11 or later. On Symfony 6.4, Composer installs version 1.2 of this package, which has none of the `region` and `sandbox` options below.
 
 In a Symfony application, Symfony Flex enables the package's bundle when you install it. In Laravel, the service provider is discovered automatically. So setting the DSN or the mailer is all the setup there is.
 
@@ -60,8 +60,6 @@ Mailway\Mailer\MailwayMailerBundle::class => ['all' => true],
 
 Check the setup with Symfony's own command: `php bin/console mailer:test you@example.com`.
 
-`default` picks Mailway's production host. A `mw_test_…` API key sends to the [sandbox](https://mailway.net/docs/sandbox) (`api.mailway.dev`) automatically. There, Mailway keeps each mail as Captured and sends nothing to a provider unless you release it.
-
 To send over Mailway's SMTP relay instead, with an SMTP credential:
 
 ```env
@@ -70,7 +68,21 @@ MAILER_DSN=mailway+smtp://SMTP_USERNAME:SMTP_PASSWORD@default
 
 SMTP takes longer: a send is a series of round trips (connect, TLS, login, envelope, message) where HTTPS makes one request. Timed from a PHP app about 25 ms from Mailway, the median wait until Mailway received a small mail was 134 ms over `mailway://` and 446 ms over `mailway+smtp://` (port 465) with a new connection per mail, and 66 ms against 132 ms on one connection reused for many mails.
 
-For the SMTP sandbox, name the host: `mailway+smtp://SMTP_USERNAME:SMTP_PASSWORD@smtp.mailway.dev`. Port 465 (the default) and its alternate 2465 use TLS from the first byte. Every other Mailway port, such as `…@default:587`, upgrades with STARTTLS. On Symfony Mailer 7.4 and 8 the transport requires the upgrade, so it never sends your password over a connection that wasn't upgraded. Symfony Mailer 6.4 can't require it, so keep the default port 465 there.
+Port 465 (the default) and its alternate 2465 use TLS from the first byte. Every other Mailway port, such as `…@default:587`, upgrades with STARTTLS, and the transport requires the upgrade before it sends your password. Symfony's `require_tls=false` option turns that off. Don't use it outside local tests.
+
+## Sandbox and region
+
+Two options of the DSN choose where Mailway receives your mail. They work the same in Symfony and in a Laravel mailer's `dsn`, and with each other:
+
+```env
+MAILER_DSN=mailway+smtp://SMTP_USERNAME:SMTP_PASSWORD@default?sandbox=true
+MAILER_DSN=mailway://API_KEY@default?region=eu
+```
+
+- **`sandbox=true`** uses the [sandbox](https://mailway.net/docs/sandbox). There, Mailway keeps each mail as Captured and sends nothing to a provider unless you release it. Over HTTPS the sandbox takes only a test API key (`mw_test_…`), and such a key uses it on its own, without the option. Over SMTP, the username and password are the same as for real mail.
+- **`region=eu`** makes Mailway always receive your mail in the European Union. The provider that delivers it can still run elsewhere.
+
+Both need the host `default`. With another host, an empty value, or a `sandbox` that isn't `true` or `false`, the transport refuses the DSN: ignoring the option would send real mail.
 
 ## Laravel
 
@@ -81,7 +93,7 @@ MAILWAY_API_KEY=mw_live_...
 
 That is the whole setup. The service provider is discovered automatically, and it adds a `mailway` mailer and `services.mailway.key` (from `MAILWAY_API_KEY`) to your configuration. Anything you set yourself in `config/mail.php` or `config/services.php` wins, and `php artisan config:cache` keeps it all.
 
-The mailer sends each message as Laravel built it, as `mailway://` does. To send over Mailway's SMTP relay instead, give the mailer a DSN in `config/mail.php`:
+The mailer sends each message as Laravel built it, as `mailway://` does. It takes `'region' => 'eu'` and `'sandbox' => true` beside its `key`. To send over Mailway's SMTP relay instead, give the mailer a DSN in `config/mail.php`:
 
 ```php
 'mailers' => [
@@ -97,13 +109,22 @@ Laravel's `tag()` and `metadata()` on a mailable become Mailway tags and metadat
 
 ## Mailway options
 
-On `mailway://`, these headers set Mailway's send options. The transport reads them and removes them from the message, so they never reach a recipient. If you sign the message with DKIM before sending it, leave these headers out of the signature (the `headers_to_ignore` option of Symfony's `DkimSigner`); a signature that covers one is refused with an exception, because removing the header would break it.
+On `mailway://`, these headers set Mailway's send options. The transport reads them and removes them from the message, so they never reach a recipient. One exception: a header that a DKIM signature of the message covers stays in it, **and the recipient can read it**, because removing it would break the signature. By default, Symfony's DKIM signing covers every one of these headers. If your app signs its mail, with `framework.mailer.dkim_signer` or with `DkimSigner` itself, list each header you use in `headers_to_ignore`:
+
+```yaml
+framework:
+    mailer:
+        dkim_signer:
+            # ...
+            options:
+                headers_to_ignore: ['X-Tag', 'X-Metadata-user_id', 'X-Mailway-Category', 'X-Mailway-Idempotency-Key']
+```
 
 | Header | Becomes | Example |
 |---|---|---|
 | `X-Mailway-Category` | `category` | `Password reset` |
 | `X-Mailway-Idempotency-Key` | the `Idempotency-Key` request header (12–40 characters of letters, digits, `-`, and `_`): a retry with the same key is not sent twice | `order-84412-receipt` |
-| `X-Mailway-Scheduled-At` | `scheduled_at`: a date and time at most 30 days ahead, as an RFC 3339 date-time with a UTC offset or `Z` (a date header works too; a relative value such as `+1 hour` is refused). Scheduled sends aren't on every plan. On a plan without them the API answers `402` (`scheduling_unavailable`), see [Plans & add-ons](https://mailway.net/docs/plans) | `2026-11-02T09:00:00Z` |
+| `X-Mailway-Scheduled-At` | `scheduled_at`: a date and time at most 30 days ahead, as an RFC 3339 date-time with a UTC offset or `Z` (set it as text; a relative value such as `+1 hour` is refused). Scheduled sends aren't on every plan. On a plan without them the API answers `402` (`scheduling_unavailable`), see [Plans & add-ons](https://mailway.net/docs/plans) | `2026-11-02T09:00:00Z` |
 | `X-Mailway-Paused` | `paused`: hold the mail until it's released in the console | `true` |
 | `X-Mailway-Provider` | `routing.provider`: a provider family, or a comma-separated list in order of preference. The project needs a provider account of that family attached | `amazon-ses, postmark` |
 | `X-Mailway-Strategy` | `routing.strategy` | `fallback` |
@@ -117,13 +138,12 @@ If your app retries failed sends (Symfony Messenger and Laravel queues both do),
 Symfony:
 
 ```php
-use Mailway\Mailer\Transport\MailwayApiTransport;
 use Symfony\Component\Mailer\Header\MetadataHeader;
 use Symfony\Component\Mailer\Header\TagHeader;
 
 $email->getHeaders()
-    ->addTextHeader(MailwayApiTransport::HEADER_CATEGORY, 'Password reset')
-    ->addTextHeader(MailwayApiTransport::HEADER_IDEMPOTENCY_KEY, 'password-reset-'.$token->id)
+    ->addTextHeader('X-Mailway-Category', 'Password reset')
+    ->addTextHeader('X-Mailway-Idempotency-Key', 'password-reset-'.$token->id)
     ->add(new TagHeader('password-reset'))
     ->add(new MetadataHeader('user_id', (string) $user->id));
 ```
@@ -142,11 +162,7 @@ public function envelope(): Envelope
 }
 ```
 
-Of these headers, Mailway's SMTP relay reads only `X-Mailway-Scheduled-At` ([Sending later](https://mailway.net/docs/smtp#sending-later)), and it removes every `X-Mailway-…` header before your provider gets the mail. So `mailway+smtp` sends a schedule (one set with `addDateHeader()` goes as the RFC 3339 date-time the relay reads), and it refuses a message that carries any of the other five, instead of sending a paused or routed mail at once. This also applies when `mailway+smtp` is the second mailer in a Laravel `failover` setup: a mail with one of those headers fails there instead of falling back.
-
-## Sending fields instead
-
-`mailway+api://MAILWAY_API_KEY@default` sends the message as fields (from, to, subject, html, text, attachments, headers) to [`POST /v1/send`](https://mailway.net/docs/api/send), and Mailway builds the message again. You won't normally need it: it remains for apps set up with version 1.0, whose Laravel mailer used it. It takes the same options, and it refuses what fields can't carry: a custom `Message-ID`, `Date` or `Return-Path` (Laravel's `mail.return_path`), MIME structure headers (`Content-Type`, `MIME-Version`, …), and a header that appears twice. `mailway+https://` is another name for `mailway://`.
+Of these headers, Mailway's SMTP relay reads only `X-Mailway-Scheduled-At` ([Sending later](https://mailway.net/docs/smtp#sending-later)), and it removes every `X-Mailway-…` header before your provider gets the mail, except from a message your app signed with DKIM. So `mailway+smtp` sends a schedule, and it refuses a message that carries any of the other five, instead of sending a paused or routed mail at once. This also applies when `mailway+smtp` is the second mailer in a Laravel `failover` setup: a mail with one of those headers fails there instead of falling back.
 
 ## Webhooks
 
@@ -183,13 +199,13 @@ final class MailwayEventConsumer implements ConsumerInterface
     {
         if ($event instanceof MailerDeliveryEvent && MailerDeliveryEvent::BOUNCE === $event->getName()) {
             // $event->getId() is the Mailway mail ID (m.…), the one getMessageId() returned after sending.
-            // getRecipientEmail() is the first address the provider's report names, or the first To address.
-            // A report can name several: read $event->getPayload()['data']['recipients'] for all of them.
-            // $event->getReason(), $event->getMetadata(), $event->getPayload() ...
+            // $event->getRecipientEmail(), $event->getReason(), $event->getMetadata(), $event->getPayload() ...
         }
     }
 }
 ```
+
+When Mailway reports several recipients at once, the consumer gets one event for each of them, with that recipient's own reason. The recipient is empty when the event doesn't name one, for example when a provider refuses a mail that only has a Bcc recipient.
 
 The event names predate Mailway's state names: `mail.accepted` means Mailway **received** the mail, and `mail.sent` means a provider **accepted** it.
 
@@ -199,15 +215,15 @@ The event names predate Mailway's state names: `mail.accepted` means Mailway **r
 | `mail.sent` | a provider accepted the mail | a plain `RemoteEvent` named `mail.sent` (Symfony has no matching event) |
 | `mail.delivered` | the provider's delivery event confirmed it | `MailerDeliveryEvent::DELIVERED` |
 | `mail.bounced` | a recipient's server refused it, permanently or for now | `MailerDeliveryEvent::BOUNCE`, or `DEFERRED` when it bounced for now (`data.bounce` is `transient`) |
-| `mail.delayed` | the provider reported a delay and is still trying | `MailerDeliveryEvent::DEFERRED` |
-| `mail.failed` | rejected (by a rule, a person, …), or every attempt failed | `MailerDeliveryEvent::DROPPED`, with Mailway's reason (`rule`, `exhausted`, …) |
-| `mail.suppressed` | the project's suppression list blocked it | `MailerDeliveryEvent::DROPPED`, reason `suppressed` |
+| `mail.delayed` | the mail is late: the provider, or Mailway itself, is still trying | `MailerDeliveryEvent::DEFERRED` |
+| `mail.failed` | rejected (by a rule, a person, …), or every attempt failed | `MailerDeliveryEvent::BOUNCE` when a provider refused the address for good (`data.reason` is `provider_refused`), `DROPPED` otherwise |
+| `mail.suppressed` | the project's suppression list blocked the mail. Only the suppressed addresses get an event, and nobody else gets the mail either | `MailerDeliveryEvent::DROPPED`, reason `suppressed` |
 | `mail.complained` | the recipient marked it as spam | `MailerEngagementEvent::SPAM` |
 | `webhook.test`, and types added later | | a plain `RemoteEvent` named after the Mailway type, with the full payload |
 
 Every delivery with a valid signature becomes an event, so the console's **Send test** succeeds, and an event type added later reaches your consumer instead of failing the request.
 
-Deliveries are at-least-once, so the same event can arrive more than once. Deduplicate on the payload's `data.event_id` (`$event->getPayload()['data']['event_id']`), which is the same on every delivery of one event. Not on the name and the mail ID: one mail gets several events with the same name, for example a bounce for each recipient. `$event->getDate()` is when the event happened (`data.occurred_at`). See [Delivery semantics](https://mailway.net/docs/webhooks#delivery-semantics).
+Deliveries are at-least-once, so the same event can arrive more than once. Deduplicate on the payload's `data.event_id` (`$event->getPayload()['data']['event_id']`), which is the same on every delivery of one event. Add the recipient to the key: the events of one report share the ID. The name and the mail ID aren't enough, because one mail can get several events with the same name. `$event->getDate()` is when the event happened (`data.occurred_at`). See [Delivery semantics](https://mailway.net/docs/webhooks#delivery-semantics).
 
 ### Laravel
 
@@ -242,7 +258,7 @@ composer test   # PHPUnit
 composer lint   # php-cs-fixer (dry run) + PHPStan
 ```
 
-The code follows Symfony's coding standard, so it can be proposed upstream as a Symfony Mailer bridge.
+The code follows Symfony's coding standard. The transports, the payload converter and the webhook parser are the code of the bridge we propose to Symfony itself, under another namespace: change both together.
 
 ## Security
 

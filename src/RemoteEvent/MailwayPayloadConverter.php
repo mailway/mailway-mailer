@@ -2,7 +2,6 @@
 
 namespace Mailway\Mailer\RemoteEvent;
 
-use Symfony\Component\RemoteEvent\Event\Mailer\AbstractMailerEvent;
 use Symfony\Component\RemoteEvent\Event\Mailer\MailerDeliveryEvent;
 use Symfony\Component\RemoteEvent\Event\Mailer\MailerEngagementEvent;
 use Symfony\Component\RemoteEvent\Exception\ParseException;
@@ -10,127 +9,91 @@ use Symfony\Component\RemoteEvent\PayloadConverterInterface;
 use Symfony\Component\RemoteEvent\RemoteEvent;
 
 /**
- * Maps a Mailway webhook payload onto Symfony's mailer events.
- *
- * The event id is the mail's uid (m.…), the id the API transport sets as the
- * sent message's id, so an event finds its message. To deduplicate, use the
- * payload's data.event_id (ev.…): one mail gets several events.
- *
- *  mail.accepted   → MailerDeliveryEvent "received" (Mailway has the mail)
- *  mail.delivered  → MailerDeliveryEvent "delivered"
- *  mail.bounced    → MailerDeliveryEvent "bounce", or "deferred" when data.bounce is "transient"
- *  mail.delayed    → MailerDeliveryEvent "deferred" (the provider is still trying)
- *  mail.failed     → MailerDeliveryEvent "dropped", the reason being Mailway's (rule, exhausted, …)
- *  mail.suppressed → MailerDeliveryEvent "dropped", reason "suppressed"
- *  mail.complained → MailerEngagementEvent "spam"
- *
- * The event's date is data.occurred_at (when it happened), or the envelope's
- * created_at for a payload without one. Its recipient is the first of
- * data.recipients on a delivery event.
- *
- * mail.sent (a provider accepted the handoff) has no Symfony counterpart, and
- * webhook.test isn't about a mail: both, and any type added later, come back
- * as a plain RemoteEvent named after the Mailway type, with the full payload.
+ * @see https://mailway.net/docs/webhooks
  */
 final class MailwayPayloadConverter implements PayloadConverterInterface
 {
-    /**
-     * @param array<mixed> $payload
-     */
     public function convert(array $payload): RemoteEvent
     {
-        $type = $payload['type'] ?? null;
-        $deliveryId = $payload['id'] ?? null;
-        if (!\is_string($type) || !\is_string($deliveryId)) {
-            throw new ParseException('Payload is missing its "id" or "type".');
+        return $this->convertRecipients($payload)[0];
+    }
+
+    /**
+     * Returns one event for each recipient, because Mailway can report the outcome of several recipients at once.
+     *
+     * @return non-empty-list<RemoteEvent>
+     *
+     * @throws ParseException When the payload is not valid
+     */
+    public function convertRecipients(array $payload): array
+    {
+        if (!\is_string($payload['id'] ?? null) || !\is_string($payload['type'] ?? null) || !\is_array($payload['data'] ?? null)) {
+            throw new ParseException('Payload is malformed.');
         }
 
-        $data = \is_array($payload['data'] ?? null) ? $payload['data'] : [];
-        $mail = \is_array($data['mail'] ?? null) ? $data['mail'] : null;
+        $type = $payload['type'];
+        $data = $payload['data'];
+        $id = $data['mail']['uid'] ?? null;
 
-        $event = match ($type) {
-            'mail.accepted' => new MailerDeliveryEvent(MailerDeliveryEvent::RECEIVED, $this->mailUid($mail), $payload),
-            'mail.delivered' => new MailerDeliveryEvent(MailerDeliveryEvent::DELIVERED, $this->mailUid($mail), $payload),
-            'mail.bounced' => new MailerDeliveryEvent('transient' === ($data['bounce'] ?? null) ? MailerDeliveryEvent::DEFERRED : MailerDeliveryEvent::BOUNCE, $this->mailUid($mail), $payload),
-            'mail.delayed' => new MailerDeliveryEvent(MailerDeliveryEvent::DEFERRED, $this->mailUid($mail), $payload),
-            'mail.failed', 'mail.suppressed' => new MailerDeliveryEvent(MailerDeliveryEvent::DROPPED, $this->mailUid($mail), $payload),
-            'mail.complained' => new MailerEngagementEvent(MailerEngagementEvent::SPAM, $this->mailUid($mail), $payload),
+        $name = match ($type) {
+            'mail.accepted' => MailerDeliveryEvent::RECEIVED,
+            'mail.delivered' => MailerDeliveryEvent::DELIVERED,
+            'mail.bounced' => 'transient' === ($data['bounce'] ?? null) ? MailerDeliveryEvent::DEFERRED : MailerDeliveryEvent::BOUNCE,
+            'mail.delayed' => MailerDeliveryEvent::DEFERRED,
+            // a provider refused the only recipient for good, and no "mail.bounced" follows
+            'mail.failed' => 'provider_refused' === ($data['reason'] ?? null) ? MailerDeliveryEvent::BOUNCE : MailerDeliveryEvent::DROPPED,
+            'mail.suppressed' => MailerDeliveryEvent::DROPPED,
+            'mail.complained' => MailerEngagementEvent::SPAM,
             default => null,
         };
 
-        if (null === $event) {
-            $id = \is_string($mail['uid'] ?? null) ? $mail['uid'] : $deliveryId;
-
-            return new RemoteEvent($type, $id, $payload);
+        // Symfony has no mailer event for the others, such as a test of the endpoint, and Mailway disables an endpoint that keeps refusing requests
+        if (null === $name) {
+            return [new RemoteEvent($type, \is_string($id) ? $id : $payload['id'], $payload)];
         }
 
-        $this->fill($event, $type, $payload, $data, $mail ?? []);
+        $recipients = $data['suppressed'] ?? $data['recipients'] ?? $data['mail']['to'] ?? [];
+        $tags = $data['mail']['tags'] ?? [];
+        $metadata = $data['mail']['metadata'] ?? [];
 
-        return $event;
+        if (!\is_string($id) || !\is_string($data['occurred_at'] ?? null) || !\is_array($tags) || !\is_array($metadata) || !\is_array($recipients) || !array_all($recipients, static fn ($recipient) => \is_string($recipient))) {
+            throw new ParseException(\sprintf('The payload of the "%s" event is malformed.', $type));
+        }
+
+        if (!$date = \DateTimeImmutable::createFromFormat('Y-m-d\TH:i:s.uP', $data['occurred_at'])) {
+            throw new ParseException(\sprintf('Invalid date "%s".', $data['occurred_at']));
+        }
+
+        $events = [];
+        foreach ($recipients ?: [''] as $recipient) {
+            if (MailerEngagementEvent::SPAM === $name) {
+                $event = new MailerEngagementEvent($name, $id, $payload);
+            } else {
+                $event = new MailerDeliveryEvent($name, $id, $payload);
+                $event->setReason($this->getReason($type, $data, $recipient));
+            }
+
+            $event->setDate($date);
+            $event->setRecipientEmail($recipient);
+            $event->setTags($tags);
+            $event->setMetadata($metadata);
+            $events[] = $event;
+        }
+
+        return $events;
     }
 
-    /**
-     * @param array<mixed> $payload
-     * @param array<mixed> $data
-     * @param array<mixed> $mail
-     */
-    private function fill(AbstractMailerEvent $event, string $type, array $payload, array $data, array $mail): void
+    private function getReason(string $type, array $data, string $recipient): string
     {
-        // When the event happened; a payload without occurred_at falls back to
-        // when the delivery was built. An empty string would parse as "now", so
-        // it is refused like any other bad date.
-        [$field, $date] = \array_key_exists('occurred_at', $data)
-            ? ['data.occurred_at', $data['occurred_at']]
-            : ['created_at', $payload['created_at'] ?? null];
-        $date = \is_string($date) ? $date : '';
-        try {
-            if ('' === $date) {
-                throw new \InvalidArgumentException('empty');
-            }
-            $event->setDate(new \DateTimeImmutable($date));
-        } catch (\Exception $e) {
-            throw new ParseException(\sprintf('The payload\'s "%s" is not a valid date: "%s".', $field, $date), 0, $e);
-        }
+        $diagnostic = $data['diagnostic'] ?? [];
+        $reply = array_column($diagnostic['recipients'] ?? [], 'diagnostic_code', 'email')[$recipient] ?? null;
 
-        $diagnostic = \is_array($data['diagnostic'] ?? null) ? $data['diagnostic'] : [];
-        $firstDiagnostic = \is_array($diagnostic['recipients'][0] ?? null) ? $diagnostic['recipients'][0] : [];
-
-        $recipient = match (true) {
-            'mail.suppressed' === $type && \is_string($data['suppressed'][0] ?? null) => $data['suppressed'][0],
-            \is_string($data['recipients'][0] ?? null) => $data['recipients'][0],
-            \is_string($firstDiagnostic['email'] ?? null) => $firstDiagnostic['email'],
-            \is_string($mail['to'][0] ?? null) => $mail['to'][0],
+        return match ($type) {
+            'mail.bounced' => $reply ?? $diagnostic['bounce_subtype'] ?? '',
+            'mail.delayed' => $reply ?? $diagnostic['delay_type'] ?? $diagnostic['error_type'] ?? '',
+            'mail.failed' => $data['error'] ?? $data['reason'] ?? '',
+            'mail.suppressed' => 'suppressed',
             default => '',
         };
-        $event->setRecipientEmail($recipient);
-
-        $event->setTags(array_values(array_filter(\is_array($mail['tags'] ?? null) ? $mail['tags'] : [], 'is_string')));
-        $event->setMetadata(\is_array($mail['metadata'] ?? null) ? $mail['metadata'] : []);
-
-        if ($event instanceof MailerDeliveryEvent) {
-            $reason = match ($type) {
-                'mail.bounced' => $firstDiagnostic['diagnostic_code'] ?? $diagnostic['bounce_subtype'] ?? null,
-                'mail.delayed' => $firstDiagnostic['diagnostic_code'] ?? $diagnostic['delay_type'] ?? null,
-                'mail.failed' => $data['reason'] ?? null,
-                'mail.suppressed' => 'suppressed',
-                default => null,
-            };
-            if (\is_string($reason)) {
-                $event->setReason($reason);
-            }
-        }
-    }
-
-    /**
-     * @param array<mixed>|null $mail
-     */
-    private function mailUid(?array $mail): string
-    {
-        $uid = $mail['uid'] ?? null;
-        if (!\is_string($uid)) {
-            throw new ParseException('Payload is missing "data.mail.uid".');
-        }
-
-        return $uid;
     }
 }

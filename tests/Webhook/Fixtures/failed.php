@@ -9,4 +9,4 @@ $event->setTags(['invoice']);
 $event->setMetadata(['order_id' => '84412']);
 $event->setReason('rule');
 
-return $event;
+return [$event];
